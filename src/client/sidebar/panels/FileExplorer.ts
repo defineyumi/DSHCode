@@ -16,6 +16,8 @@ import { rpc } from '../../rpc.js'
 import { isSessionMissingError, sessionMissingDetail, sessionMissingTitle } from '../../sessionError.js'
 import { ContextMenu } from '../../ui/ContextMenu.js'
 import { buildTreeMenu } from '../contextMenu.js'
+import { createTreeEntry } from '../menuItems.js'
+import { createTargetDir } from '../createTarget.js'
 import { explorerLoad, explorerSave } from '../../state/explorerCache.js'
 import { entriesCacheGet, entriesCacheIsFresh, entriesCachePut } from '../../state/explorerEntriesCache.js'
 import { setDragRef } from '../../dragRef.js'
@@ -72,17 +74,42 @@ function refreshIconEl() {
   if (typeof IconRefreshOutline16 !== 'function') return '⟳'
   return React.createElement(IconRefreshOutline16, { size: 14 })
 }
+
+/**
+ * 新建文件图标（标题栏按钮：带加号的文档）。
+ * @returns 图标元素
+ */
+function newFileIconEl() {
+  return React.createElement('svg', {
+    width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true, focusable: false,
+  },
+    React.createElement('path', { d: 'M4 1.75h4.9l3.35 3.35v9.15H4z', stroke: 'currentColor', strokeWidth: 1.2, strokeLinejoin: 'round' }),
+    React.createElement('path', { d: 'M8.9 1.75v3.35h3.35', stroke: 'currentColor', strokeWidth: 1.2, strokeLinejoin: 'round' }),
+    React.createElement('path', { d: 'M8 7.4v4.2M5.9 9.5h4.2', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round' }))
+}
+
+/**
+ * 新建文件夹图标（标题栏按钮：带加号的文件夹）。
+ * @returns 图标元素
+ */
+function newFolderIconEl() {
+  return React.createElement('svg', {
+    width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true, focusable: false,
+  },
+    React.createElement('path', { d: 'M1.75 4.1h4.1l1.35 1.55h7.05v8.1H1.75z', stroke: 'currentColor', strokeWidth: 1.2, strokeLinejoin: 'round' }),
+    React.createElement('path', { d: 'M10.2 7.1v4.2M8.1 9.2h4.2', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round' }))
+}
 // --endregion
 
 /** @private @author ddj 2026年10月10号 @param props Stable primitive row fields. @returns Official file icon row. */
 function rowView(props) {
-  const { path, name, type, depth, isDir, isOpen, pending, active, context, reveal, onSelect, onContext } = props
+  const { path, name, type, depth, isDir, isOpen, pending, active, context, reveal, selected, onSelect, onContext } = props
   /** @private @author ddj 2026年10月10号 Handle row activation. */
   function select() { onSelect(path, isDir) }
   /** @private @author ddj 2026年10月10号 @param event Context trigger. */
   function menu(event) { onContext(path, type, event) }
   return React.createElement('div', {
-    className: 'edrv-tree-row' + (active ? ' edrv-tree-active' : '') + (context ? ' edrv-tree-context' : '')
+    className: 'edrv-tree-row' + (selected ? ' edrv-tree-selected' : '') + (active ? ' edrv-tree-active' : '') + (context ? ' edrv-tree-context' : '')
       + (reveal ? ' edrv-tree-reveal' : ''),
     title: path, 'data-edrv-path': path,
     'data-edrv-dir': isDir ? '1' : undefined,
@@ -117,6 +144,7 @@ export function FileExplorer(props) {
   const [loading, setLoading] = React.useState({})
   const [errors, setErrors] = React.useState({}) // rel → 错误文案（仅无任何数据时展示）
   const [menu, setMenu] = React.useState(null) // 右键菜单 { x, y, target }
+  const [selected, setSelected] = React.useState(null) // 标题栏新建按钮的落点（最近选中/右键的树条目）
   // 各状态 ref 镜像：定时器/监听用最新闭包
   const tokensRef = React.useRef({})
   const expandedRef = React.useRef({})
@@ -319,6 +347,7 @@ export function FileExplorer(props) {
     setLoading({})
     setErrors({})
     setMenu(null)
+    setSelected(null)
     setRoot(null)
     // 恢复上次展开状态（对齐 VSCode：持久化展开路径，条目缓存即时渲染、后台刷新）
     const cached = scope ? explorerLoad(scope) : null
@@ -376,6 +405,11 @@ export function FileExplorer(props) {
   /** @private @author ddj 2026年10月22号 @returns Complete expanded model; icon-only updates do not flatten again. */
   function flatten() { return flattenTree(entriesOf, expanded, loading) }
   const treeRows = React.useMemo(flatten, [dirs, expanded, loading, scope])
+  // 选中条目被删除、改名或被折叠祖先隐藏后，工具栏新建回到工作区根目录
+  React.useEffect(() => {
+    if (!selected || !selected.path) return
+    if (!treeRows.some((row) => row.e?.path === selected.path)) setSelected(null)
+  }, [selected, treeRows])
   const previousRows = React.useRef({ scope, rows: treeRows })
   let anchoredTop = 0
   if (viewport.scope === scope) {
@@ -439,12 +473,16 @@ export function FileExplorer(props) {
   // 定位由完整数据索引兑现，目标无需预先挂载 DOM；异步祖先加载后 hook 会重试。
   const { revealPath } = useExplorerReveal({ scope, activePath, treeRef, prepare: prepareReveal, locate: locateTree })
   /** @private @author ddj 2026年10月10号 @param path Row path. @param isDir Row kind. Routes selection through latest callback. */
-  function selectRow(path, isDir) { if (isDir) toggle(path); else openFile?.(path) }
+  function selectRow(path, isDir) {
+    setSelected({ path, type: isDir ? 'directory' : 'file' })
+    if (isDir) toggle(path); else openFile?.(path)
+  }
   const selectRef = React.useRef(selectRow)
   selectRef.current = selectRow
   /** @private @author ddj 2026年10月10号 @param path Row path. @param type Entry type. @param event Context trigger. */
   function contextRow(path, type, event) {
     event.preventDefault(); event.stopPropagation()
+    setSelected({ path, type })
     setMenu({ scope, x: event.clientX, y: event.clientY, target: { path, type } })
   }
   const onSelect = React.useCallback((path, isDir) => selectRef.current(path, isDir), [])
@@ -457,6 +495,7 @@ export function FileExplorer(props) {
     const { e, depth, isDir, isOpen } = row
     return React.createElement(ExplorerRow, { key: e.path, path: e.path, name: e.name, type: e.type, depth, isDir, isOpen,
       pending: isDir ? 0 : pendingByPath[e.path] ?? 0, active: !isDir && e.path === activeTreePath,
+      selected: Boolean(selected?.path && e.path === selected.path),
       context: Boolean(menu && menuEntries.length && menu.target.path === e.path), reveal: revealPath === e.path,
       onSelect, onContext })
   }
@@ -466,7 +505,14 @@ export function FileExplorer(props) {
     ev.preventDefault()
     ev.stopPropagation()
     if (!ev.currentTarget.contains(ev.target)) return
+    setSelected({ path: '', type: 'directory' })
     setMenu({ scope, x: ev.clientX, y: ev.clientY, target: { path: '', type: 'directory' } })
+  }
+  /** 左键点击目录树空白处 → 取消行选择（标题栏新建回到工作区根目录）。 */
+  function onTreeClick(ev) {
+    const target = ev.target
+    if (target instanceof Element && target.closest('.edrv-tree-row')) return
+    setSelected(null)
   }
   const menuValid = menu?.scope === scope && (menu.target.path === '' || treeRows.some((row) => row.e?.path === menu.target.path))
   /** @private @author ddj 2026年10月22号 Close stale path menus instead of rebinding recycled rows. */
@@ -483,6 +529,15 @@ export function FileExplorer(props) {
         onClick: () => item.run(menu.target, ctx),
       }))
     : []
+
+  // 标题栏新建文件/新建文件夹：落点 = 选中目录（选中文件时取其父目录；未选择为根目录）
+  const targetDir = createTargetDir(selected)
+  const targetLabel = targetDir || '工作区根目录'
+  const canCreate = Boolean(ctx?.sessionId && typeof ctx?.prompt === 'function')
+  const createIn = (kind) => {
+    if (!canCreate) { ctx?.notify?.('名称输入不可用'); return }
+    void createTreeEntry({ path: targetDir, type: 'directory' }, ctx, kind)
+  }
 
   const errorList = Object.entries(errors)
   // 跨端会话缺失：裸错误替换为友好标题 + 详情（重试仍保留，会话在本端可用后即恢复）
@@ -503,13 +558,27 @@ export function FileExplorer(props) {
       React.createElement('span', { className: 'edrv-side-title' }, '资源管理器'),
       React.createElement('span', { className: 'edrv-side-root', title: root || '' }, rootName),
       React.createElement('span', { style: { flex: 1 } }),
+      React.createElement('button', {
+        className: 'edrv-side-btn',
+        title: canCreate ? '新建文件 — ' + targetLabel : '新建文件（当前不可用）',
+        'aria-label': '新建文件',
+        disabled: !canCreate,
+        onClick: () => createIn('file'),
+      }, newFileIconEl()),
+      React.createElement('button', {
+        className: 'edrv-side-btn',
+        title: canCreate ? '新建文件夹 — ' + targetLabel : '新建文件夹（当前不可用）',
+        'aria-label': '新建文件夹',
+        disabled: !canCreate,
+        onClick: () => createIn('directory'),
+      }, newFolderIconEl()),
       React.createElement('button', { className: 'edrv-side-btn', title: '刷新目录树', onClick: () => emitRefresh({ scope, kind: 'unknown' }) }, refreshIconEl())),
     (errorText
         ? React.createElement('div', { className: 'edrv-tree-error' },
             React.createElement('span', null, String(errorText)),
             React.createElement('button', { className: 'edrv-side-btn', onClick: () => emitRefresh({ scope, kind: 'unknown' }) }, '重试'))
         : null),
-    React.createElement('div', { className: 'edrv-tree edrv-tree-virtual', ref: treeRef, onScroll: scrollTree },
+    React.createElement('div', { className: 'edrv-tree edrv-tree-virtual', ref: treeRef, onScroll: scrollTree, onClick: onTreeClick },
       React.createElement('div', { 'aria-hidden': true, style: { height: windowRows.start * TREE_ROW_HEIGHT } }),
       treeRows.slice(windowRows.start, windowRows.end).map(renderRow),
       React.createElement('div', { 'aria-hidden': true, style: { height: (treeRows.length - windowRows.end) * TREE_ROW_HEIGHT } })),

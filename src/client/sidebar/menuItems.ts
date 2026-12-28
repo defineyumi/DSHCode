@@ -150,7 +150,7 @@ function confirmed(ctx: SidebarCtx, message: string): boolean {
  * @param ctx 面板上下文
  * @param kind file = 新建文件；directory = 新建文件夹
  */
-async function createEntry(target: TreeMenuTarget, ctx: SidebarCtx, kind: 'file' | 'directory'): Promise<void> {
+export async function createTreeEntry(target: TreeMenuTarget, ctx: SidebarCtx, kind: 'file' | 'directory'): Promise<void> {
   const ask = ctx.prompt
   if (!ask) {
     ctx.notify?.('名称输入不可用')
@@ -274,7 +274,7 @@ function openGroupItems(): TreeMenuItem[] {
       order: ORDER_NEW_FILE,
       group: GROUP_OPEN,
       visible: (target) => isDirTarget(target),
-      run: (target, ctx) => { void createEntry(target, ctx, 'file') },
+      run: (target, ctx) => { void createTreeEntry(target, ctx, 'file') },
     },
     {
       id: 'new-folder',
@@ -282,7 +282,7 @@ function openGroupItems(): TreeMenuItem[] {
       order: ORDER_NEW_FOLDER,
       group: GROUP_OPEN,
       visible: (target) => isDirTarget(target),
-      run: (target, ctx) => { void createEntry(target, ctx, 'directory') },
+      run: (target, ctx) => { void createTreeEntry(target, ctx, 'directory') },
     },
   ]
 }

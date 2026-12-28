@@ -34,7 +34,7 @@ DeepSeek Harness Code（简称 **DSHCode**）是运行在 DeepSeek Harness（DSH
 ## 特性
 
 - **Cursor 式三栏工作台** — 左侧 CursorLike 活动栏 + 文件树；中间编辑器与审阅中心；右侧保留 DSH 官方 Conversation（Agent 对话、工具调用、任务/目标、模型选择、输入框）。Agent 列可拖动调宽（最小 280px、最大 760px），双击分界线恢复默认宽度。
-- **编辑器** — Monaco：页签、面包屑、行内差异标记、外部修改保护、`Ctrl/Cmd+S` 保存；文件树、QuickOpen、工作区搜索与大纲。
+- **编辑器** — Monaco：页签、面包屑、行内差异标记、外部修改保护、`Ctrl/Cmd+S` 保存；文件树、QuickOpen、工作区搜索与大纲。资源管理器标题栏提供「新建文件」「新建文件夹」按钮（落点跟随当前选中的目录；选中文件时取其父目录），也支持右键菜单新建、重命名、删除、复制/粘贴。
 - **差异审查** — 每个会话的待审文件条固定在编辑区顶部（`待审文件 N`、`+/-`、`Review`、`Undo All`、`Keep All` 与逐文件 chip），同一文件多轮修改按会话累计为一份 diff；Keep / Undo 在编辑区内完成。官方改动卡、Review 页与文件链接也会被导向工作台中间列。
 - **AI 编辑** — Tab 补全（Monaco ghost text）、Quick Edit（选中代码 → 浮层修改 → diff 预览 → 接受/拒绝）、Add to Chat、把文件/文件夹拖进输入框生成引用。
 - **语言智能** —
@@ -173,7 +173,7 @@ npm test -- --testTimeout=15000
 npm run build
 ```
 
-当前基线：**101 个测试文件通过；1372 项通过，1 项跳过**。
+当前基线：**102 个测试文件通过；1375 项通过，1 项跳过**。
 
 主要目录：
 
