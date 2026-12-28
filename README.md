@@ -5,9 +5,9 @@
 [![Language servers](https://img.shields.io/badge/LSP-clangd%20%7C%20Pyright-2f9e44.svg)](#语言服务器)
 [![GitHub](https://img.shields.io/badge/GitHub-defineyumi%2FDSHCode-181717?logo=github)](https://github.com/defineyumi/DSHCode)
 
-> A Cursor-style coding workbench for **DeepSeek Harness (DSH)**, with a standalone Linux desktop launcher that opens it as a chrome-less app window.
+> A Cursor-style coding workbench for **DeepSeek Harness (DSH)**, with a standalone Linux Electron desktop app (its own window, icon and dock identity).
 
-DeepSeek Harness Code（简称 **DSHCode**）是运行在 DeepSeek Harness（DSH）上的 Cursor 式编码工作台插件：**左侧文件树、中间可编辑的 Monaco 编辑器 / 审阅中心、右侧 Agent 对话**，并附带 Linux 桌面启动器。双击桌面图标后，它会自动停止旧的 DSH 服务、启动独立的 `dsh web`，以 Edge/Chrome 的 App 窗口打开（无地址栏、无标签页），**不再需要 VS Code 的 DSH 面板扩展**。
+DeepSeek Harness Code（简称 **DSHCode**）是运行在 DeepSeek Harness（DSH）上的 Cursor 式编码工作台插件：**左侧文件树、中间可编辑的 Monaco 编辑器 / 审阅中心、右侧 Agent 对话**，并附带 Linux 独立桌面应用（Electron）。双击桌面图标后，它会自动停止旧的 DSH 服务、启动独立的 `dsh web`，并在自有图标/应用身份的 IDE 窗口中打开（不再借用 Edge/Chrome 浏览器窗口），**不再需要 VS Code 的 DSH 面板扩展**。
 
 > DSHCode 是 CursorLike v0.1.2 的重度修改 fork；CursorLike 本身是 dsh-vscode-mode 0.20.2 的 MIT fork。详见[来源与许可](#来源与许可)。  
 > 社区项目，与 DeepSeek、Cursor / Anysphere 无关联。
@@ -53,7 +53,7 @@ DeepSeek Harness Code（简称 **DSHCode**）是运行在 DeepSeek Harness（DSH
 - **DeepSeek Harness（DSH）0.4.0-rc.1**（`engines.dsh: >=0.4.0-rc.1 <0.5.0-0`）。DSH 是独立的上游项目，不随本仓库分发。
 - **Node.js** `^22.19.0 || >=24.0.0`，以及 npm（构建插件）。
 - **语言服务器（按需）**：clangd（C/C++）、Pyright 或 basedpyright（Python）。
-- **独立桌面启动器（可选）**：Linux + 桌面环境；需要 `dsh` 命令在 PATH 中（或通过 `DSH_DESKTOP_BIN` 指定）、`ss`、`flock`；Edge / Chrome / Chromium 用于 App 窗口（没有时退化为默认浏览器的普通标签）。
+- **独立桌面应用（可选）**：Linux + 桌面环境；需要 `dsh` 命令在 PATH 中（或通过 `DSH_DESKTOP_BIN` 指定）、`ss`、`flock`；安装脚本会优先从本机 Electron 缓存（或 `DSH_DESKTOP_ELECTRON`）准备独立窗口运行时；Electron 不可用时退化为 Edge / Chrome / Chromium 的 `--app` 窗口。
 
 ## 安装
 
@@ -121,7 +121,7 @@ pip install basedpyright
 - **Python**：不需要编译数据库。Pyright 会读取项目的 `pyrightconfig.json`、`pyproject.toml` 并自动识别虚拟环境；自定义环境可在 `pyrightconfig.json` 中设置 `venvPath` / `venv`。
 - 安装后如果状态栏未显示对应 LSP，可在「设置 → DeepSeek Harness Code → 语言服务器」查看候选并「重新检测」（首次保存配置后重启一次 DSH 更稳妥）。
 
-### 4. 安装桌面图标（Linux，可选）
+### 4. 安装桌面应用（Linux，可选）
 
 ```bash
 ./packaging/linux/install-desktop.sh
@@ -129,22 +129,26 @@ pip install basedpyright
 
 脚本会安装：
 
-- 启动器：`~/.local/bin/dsh-desktop`（脚本源码在 `packaging/linux/dsh-desktop`）
-- 图标：`~/.local/share/icons/dshcode.svg`
-- 应用菜单项：`~/.local/share/applications/deepseek-harness-code.desktop`
-- 桌面图标：`<桌面目录>/DeepSeek Harness Code.desktop`
+- 启动器：`~/.local/bin/dsh-desktop`（源码在 `packaging/linux/dsh-desktop`）
+- Electron 桌面壳：`~/.local/share/dsh-desktop/app`（源码在 `packaging/linux/electron-app`）
+- Electron 运行时：`~/.local/share/dsh-desktop/electron`（优先从 `~/.cache/electron` 中已有的 `electron-v*-linux-x64.zip` 解压；也可在安装时用 `DSH_DESKTOP_ELECTRON=/path/to/electron` 指定）
+- 图标：`~/.local/share/icons/dsh-desktop.png`
+- 应用菜单项：`~/.local/share/applications/dsh-desktop.desktop`
+- 桌面图标：`<桌面目录>/DeepSeek Harness Code.desktop`（桌面目录存在时）
 
 之后双击桌面上的 **DeepSeek Harness Code**：
 
 1. 检查 3080 端口上的 DSH 服务；如果它是 VS Code 扩展或手动启动的服务，先优雅停止；
 2. 启动独立的 `dsh web --host 127.0.0.1 --port 3080 --no-open`；
-3. 解析带 token 的启动 URL，用 Edge/Chrome/Chromium 的 `--app=URL --start-maximized` 打开无浏览器栏的独立窗口；
+3. 解析带 token 的启动 URL，用 Electron 独立窗口打开（自有 WM_CLASS/图标，Ubuntu Dock 显示 DSHCode 而不是 Edge）；
 4. 如果服务已经是该启动器启动的，则直接复用并打开窗口，不重启（不会打断正在进行的会话）；
 5. 端口被非 DSH 程序占用时不杀进程，只提示错误。
 
-状态与日志位于 `~/.local/state/dsh-desktop/`（`web.log`、`web.pid`、`url`，权限 700/600）。
+Electron 窗口的 `WM_CLASS` 与桌面项的 `StartupWMClass=dsh-desktop` 匹配，因此任务栏/Dock 显示 DSHCode 自己。窗口使用独立用户数据目录 `~/.config/dsh-desktop`，首次启动可能需要在界面里重新选择一次工作区/会话（插件侧栏/页签等状态会从 Host 镜像恢复）。若 Electron 不可用，启动器会自动退化为 Edge/Chrome/Chromium 的 `--app` 窗口。
 
-启动器支持以下环境变量：`DSH_DESKTOP_BIN`、`DSH_DESKTOP_HOST`、`DSH_DESKTOP_PORT`、`DSH_DESKTOP_STATE_DIR`、`DSH_DESKTOP_NO_OPEN`、`DSH_DESKTOP_BROWSER`。
+状态与日志位于 `~/.local/state/dsh-desktop/`（`web.log`、`web.pid`、`url`、`electron.log`，权限 700/600）。
+
+启动器支持以下环境变量：`DSH_DESKTOP_BIN`、`DSH_DESKTOP_HOST`、`DSH_DESKTOP_PORT`、`DSH_DESKTOP_STATE_DIR`、`DSH_DESKTOP_NO_OPEN`、`DSH_DESKTOP_ELECTRON`、`DSH_DESKTOP_APP_DIR`、`DSH_DESKTOP_BROWSER`（设置后强制用浏览器 App 窗口）。
 
 > 桌面环境首次可能把 `.desktop` 当作“不受信任的启动器”：右键选择“允许启动”，或执行  
 > `gio set "$(xdg-user-dir DESKTOP)/DeepSeek Harness Code.desktop" metadata::trusted true`。  
@@ -175,7 +179,7 @@ npm test -- --testTimeout=15000
 npm run build
 ```
 
-当前基线：**107 个测试文件通过；1410 项通过，1 项跳过**。
+当前基线：**108 个测试文件通过；1413 项通过，1 项跳过**。
 
 主要目录：
 
@@ -187,11 +191,11 @@ npm run build
 
 ## 已知限制
 
-- 本项目是 DSH 插件，**不是**独立桌面二进制：仍需安装 DSH 0.4.x；桌面模式只是 `dsh web` + 浏览器 App 窗口 + 启动器的组合。
+- 本项目是 DSH 插件，仍需安装 DSH 0.4.x；Linux 桌面应用由 Electron 外壳 + `dsh web` 服务 + 启动器组成，通过安装脚本创建桌面图标。
 - 已在 DSH `0.4.0-rc.1` 上验证；DSH 升级后可能需要小幅适配。
 - 需要本机自行安装语言服务器；C/C++ 跨文件解析依赖 `compile_commands.json` 或 `.clangd`。
 - Lua / C# 的 LSP 支持已移除（语法高亮与 fallback 大纲仍在）。
-- 桌面启动器当前只提供 Linux 版本；App 窗口依赖 Edge/Chrome/Chromium 的 `--app`。
+- 桌面应用当前只提供 Linux 版本；默认使用 Electron 独立窗口，Electron 不可用时才退化到 Edge/Chrome/Chromium 的 `--app` 窗口。
 - DSH 官方扩展（VS Code 的 DSH 面板扩展）与本插件独立，本项目不捆绑也不修改 DSH 本体。
 
 ## 来源与许可

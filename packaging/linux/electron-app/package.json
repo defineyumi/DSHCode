@@ -1,0 +1,8 @@
+{
+  "name": "dsh-desktop",
+  "productName": "DeepSeek Harness Code",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone Electron shell for DeepSeek Harness Code",
+  "main": "main.cjs"
+}
