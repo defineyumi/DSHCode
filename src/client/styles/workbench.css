@@ -1,0 +1,570 @@
+/* Cursor-style whole-client workbench.
+ * Selectors are gated by html[data-dsh-cursor-workbench] so unloading the
+ * plugin restores the stock DSH three-column layout. AppFrame owns the DOM;
+ * this file only re-targets its existing columns and the DeepSeek Harness Code editor
+ * already rendered in the rightbar seat.
+ *
+ * Colors are theme-aware: light values are the defaults below and the
+ * :has(body[data-ds-dark-theme]) block swaps them when DSH's active theme is
+ * dark. DSH's own alias tokens are overridden per scheme as the integration
+ * seam so official Conversation chrome follows the same palette. */
+
+html[data-dsh-cursor-workbench] {
+  --dsh-cw-agent-width: clamp(320px, 25vw, 456px);
+
+  /* Light palette */
+  --dsh-cw-bg: #f5f7fa;
+  --dsh-cw-panel: #ffffff;
+  --dsh-cw-rail: #eef1f5;
+  --dsh-cw-line: #dde3eb;
+  --dsh-cw-line-soft: #e8edf4;
+  --dsh-cw-text: #344155;
+  --dsh-cw-text-strong: #111827;
+  --dsh-cw-muted: #6f7b8d;
+  --dsh-cw-accent: #2563eb;
+  --dsh-cw-icon: #69768a;
+  --dsh-cw-chip-bg: #f7f9fc;
+  --dsh-cw-chip-bg-hover: #eef3fa;
+  --dsh-cw-chip-border: #dce3ed;
+  --dsh-cw-chip-border-hover: #bcc9d9;
+  --dsh-cw-button-bg: #f4f6fa;
+  --dsh-cw-button-border: #d6dde8;
+  --dsh-cw-button-hover: #e9eff8;
+  --dsh-cw-add: #17784a;
+  --dsh-cw-add-bg: rgba(23, 120, 74, 0.08);
+  --dsh-cw-add-border: rgba(23, 120, 74, 0.30);
+  --dsh-cw-add-bg-hover: rgba(23, 120, 74, 0.15);
+  --dsh-cw-del: #c02d2d;
+  --dsh-cw-del-bg: rgba(192, 45, 45, 0.06);
+  --dsh-cw-del-border: rgba(192, 45, 45, 0.28);
+  --dsh-cw-del-bg-hover: rgba(192, 45, 45, 0.12);
+  --dsh-cw-scroll-thumb: #c3ccd9;
+  --dsh-cw-icon-btn-hover: rgba(37, 99, 235, 0.10);
+  --dsh-cw-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --dsh-cw-panel-border: #d8dfe9;
+  --dsh-cw-navbtn-color: #5f6c7f;
+  --dsh-cw-navbtn-hover-bg: #eef2f8;
+  --dsh-cw-navbtn-hover-border: #d7dee8;
+  --dsh-cw-backdrop: rgba(15, 23, 42, 0.30);
+  --dsh-cw-overlay-shadow: rgba(15, 23, 42, 0.25);
+  --dsh-cw-resizer-active: #2563eb;
+  --dsh-cw-resizer-glow: rgba(37, 99, 235, 0.18);
+
+  background: var(--dsh-cw-bg) !important;
+}
+
+html[data-dsh-cursor-workbench]:has(body[data-ds-dark-theme]) {
+  /* Dark palette */
+  --dsh-cw-bg: #0b0d12;
+  --dsh-cw-panel: #0f1116;
+  --dsh-cw-rail: #0c0e12;
+  --dsh-cw-line: #1c212a;
+  --dsh-cw-line-soft: #171b22;
+  --dsh-cw-text: #cbd2dd;
+  --dsh-cw-text-strong: #e6ebf3;
+  --dsh-cw-muted: #7f899a;
+  --dsh-cw-accent: #4f8cff;
+  --dsh-cw-icon: #8b97ab;
+  --dsh-cw-chip-bg: #0c1016;
+  --dsh-cw-chip-bg-hover: #141b26;
+  --dsh-cw-chip-border: #1e2531;
+  --dsh-cw-chip-border-hover: #2a3442;
+  --dsh-cw-button-bg: #141a23;
+  --dsh-cw-button-border: #2a3140;
+  --dsh-cw-button-hover: #1b2330;
+  --dsh-cw-add: #7ee787;
+  --dsh-cw-add-bg: rgba(63, 185, 80, 0.11);
+  --dsh-cw-add-border: rgba(63, 185, 80, 0.38);
+  --dsh-cw-add-bg-hover: rgba(63, 185, 80, 0.18);
+  --dsh-cw-del: #ff938c;
+  --dsh-cw-del-bg: rgba(248, 81, 73, 0.09);
+  --dsh-cw-del-border: rgba(248, 81, 73, 0.38);
+  --dsh-cw-del-bg-hover: rgba(248, 81, 73, 0.16);
+  --dsh-cw-scroll-thumb: #2a3140;
+  --dsh-cw-icon-btn-hover: rgba(122, 162, 247, 0.16);
+  --dsh-cw-card-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+  --dsh-cw-panel-border: #232a36;
+  --dsh-cw-navbtn-color: #aeb8c8;
+  --dsh-cw-navbtn-hover-bg: #171d27;
+  --dsh-cw-navbtn-hover-border: #262d39;
+  --dsh-cw-backdrop: rgba(3, 5, 10, 0.58);
+  --dsh-cw-overlay-shadow: rgba(0, 0, 0, 0.55);
+  --dsh-cw-resizer-active: #4f8cff;
+  --dsh-cw-resizer-glow: rgba(79, 140, 255, 0.16);
+
+  background: var(--dsh-cw-bg) !important;
+}
+
+/* Keep more room for code on narrow workbench windows (e.g. a split VS Code
+ * panel). The explorer can still be collapsed with its rail control / Ctrl+B. */
+@media (max-width: 1100px) {
+  html[data-dsh-cursor-workbench] {
+    --dsh-cw-agent-width: clamp(280px, 27vw, 360px);
+  }
+}
+
+html[data-dsh-cursor-workbench] body {
+  background: var(--dsh-cw-bg) !important;
+}
+
+/* AppFrame: [file explorer + editor] | Agent conversation. */
+html[data-dsh-cursor-workbench] [data-slot="root"] > div:has(> [data-rightbar-col]) {
+  grid-template-columns: minmax(0, 1fr) var(--dsh-cw-agent-width) !important;
+  background: var(--dsh-cw-bg) !important;
+}
+html[data-dsh-cursor-workbench] [data-slot="root"] > div:has(> [data-rightbar-col])::before {
+  background: var(--dsh-cw-panel) !important;
+}
+html[data-dsh-cursor-workbench] [data-slot="root"] > div > div:has([data-slot="sidebar"]) {
+  display: none !important;
+}
+html[data-dsh-cursor-workbench] [data-slot="root"] > div > [data-rightbar-col] {
+  grid-column: 1 !important;
+  grid-row: 1 !important;
+  width: auto !important;
+  min-width: 0 !important;
+  position: relative !important;
+  background: var(--dsh-cw-bg) !important;
+  border-right: 1px solid var(--dsh-cw-line) !important;
+  overflow: hidden !important;
+}
+html[data-dsh-cursor-workbench] [data-slot="root"] > div > div:has([data-slot="main"]) {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  min-width: 0 !important;
+  background: var(--dsh-cw-panel) !important;
+  border-left: none !important;
+}
+/* The stock frame owns drag handles at its own geometry; the editor's internal
+ * explorer resize handle and the Agent resize handle are the interactive ones. */
+html[data-dsh-cursor-workbench] [data-slot="root"] > div > [data-side] {
+  display: none !important;
+}
+
+/* Rightbar seat → center editor surface. */
+html[data-dsh-cursor-workbench] [data-slot="rightbar"] [data-sidebar-right-panel] {
+  width: 100% !important;
+  --dsh-sidebar-right-panel-width: 100% !important;
+  right: 0 !important;
+  left: 0 !important;
+  /* The center editor column is permanent in workbench mode: a closed stock
+   * right-panel state must not slide the mounted editor off-canvas. */
+  pointer-events: auto !important;
+  background: var(--dsh-cw-bg) !important;
+}
+html[data-dsh-cursor-workbench] [data-slot="rightbar"] :is([data-dockkit-host='dock'], [data-dockkit-empty], [data-dockkit-divider]) {
+  transform: none !important;
+  visibility: visible !important;
+  transition: none !important;
+}
+html[data-dsh-cursor-workbench] [data-sidebar-right-panel] div:has(> [data-dockkit-strip]) {
+  display: none !important;
+}
+html[data-dsh-cursor-workbench] [data-sidebar-right-panel] [data-dockkit-surface] {
+  background: var(--dsh-cw-bg) !important;
+}
+
+/* Per-file diff bar belongs to the editor top bar now; the old floating bottom
+ * dock would duplicate Keep/Undo controls over the code. */
+html[data-dsh-cursor-workbench] .edrv-side-diff-dock {
+  display: none !important;
+}
+
+/* Cursor palette layered over DSH tokens per scheme. Keep DSH's own alias
+ * variables as the integration seam: menus, dialogs and future host components
+ * follow automatically. */
+html[data-dsh-cursor-workbench] body:not([data-ds-dark-theme]) {
+  --dsw-alias-bg-base: var(--dsh-cw-bg);
+  --dsw-alias-bg-layer-1: var(--dsh-cw-panel);
+  --dsw-alias-bg-layer-2: #f1f4f8;
+  --dsw-alias-bg-overlay: #ffffff;
+  --dsw-alias-border-l1: var(--dsh-cw-line);
+  --dsw-alias-border-l2: #cfd8e4;
+  --dsw-alias-border-l3: #c3cedc;
+  --dsw-alias-brand-primary: var(--dsh-cw-accent);
+  --dsw-alias-label-primary: var(--dsh-cw-text-strong);
+  --dsw-alias-label-secondary: #4b5768;
+  --dsw-alias-label-tertiary: var(--dsh-cw-muted);
+  --dsw-specific-sidebar-fill: var(--dsh-cw-rail);
+  --dsw-alias-state-success-primary: #17784a;
+  --dsw-alias-state-error-primary: #c02d2d;
+  --dsw-alias-state-warn-primary: #b45309;
+  --dsw-alias-state-business-primary: var(--dsh-cw-accent);
+}
+html[data-dsh-cursor-workbench] body[data-ds-dark-theme] {
+  --dsw-alias-bg-base: var(--dsh-cw-bg);
+  --dsw-alias-bg-layer-1: var(--dsh-cw-panel);
+  --dsw-alias-bg-layer-2: #131821;
+  --dsw-alias-bg-overlay: #161b24;
+  --dsw-alias-border-l1: var(--dsh-cw-line);
+  --dsw-alias-border-l2: #262d39;
+  --dsw-alias-border-l3: #2a3140;
+  --dsw-alias-brand-primary: var(--dsh-cw-accent);
+  --dsw-alias-label-primary: var(--dsh-cw-text-strong);
+  --dsw-alias-label-secondary: #aeb8c8;
+  --dsw-alias-label-tertiary: var(--dsh-cw-muted);
+  --dsw-specific-sidebar-fill: var(--dsh-cw-rail);
+  --dsw-alias-state-success-primary: #3fb950;
+  --dsw-alias-state-error-primary: #f85149;
+  --dsw-alias-state-warn-primary: #e3b341;
+  --dsw-alias-state-business-primary: var(--dsh-cw-accent);
+}
+
+/* ── Left file explorer (DeepSeek Harness Code's internal sidebar) ─────────────────── */
+html[data-dsh-cursor-workbench] .edrv-editor-row {
+  background: var(--dsh-cw-bg) !important;
+}
+html[data-dsh-cursor-workbench] .edrv-sidebar {
+  background: var(--dsh-cw-panel) !important;
+  border-right: 1px solid var(--dsh-cw-line) !important;
+}
+html[data-dsh-cursor-workbench] .edrv-rail {
+  background: var(--dsh-cw-rail) !important;
+  border-right: 1px solid var(--dsh-cw-line-soft) !important;
+}
+html[data-dsh-cursor-workbench] .edrv-view-side {
+  background: var(--dsh-cw-bg) !important;
+}
+
+/* ── Pending review bar at the top of the center editor ─────────────────────
+ * Same SessionFilesCard data/actions as before, restyled from the old tall
+ * vertical list into Cursor's compact bar: summary + totals + Review / Undo
+ * All / Keep All on one row, with one horizontally scrolling chip per file. */
+html[data-dsh-cursor-workbench] .edrv-workbench-review-slot {
+  flex: none;
+  padding: 8px 12px;
+  background: var(--dsh-cw-bg);
+  border-bottom: 1px solid var(--dsh-cw-line);
+  box-sizing: border-box;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  width: 100% !important;
+  max-width: none !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc {
+  margin: 0 !important;
+  border: 1px solid var(--dsh-cw-line) !important;
+  border-radius: 9px !important;
+  background: var(--dsh-cw-panel) !important;
+  color: var(--dsh-cw-text) !important;
+  font-size: 12px !important;
+  box-shadow: var(--dsh-cw-card-shadow);
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-head {
+  box-sizing: border-box !important;
+  min-height: 38px !important;
+  padding: 3px 8px 3px 11px !important;
+  gap: 8px !important;
+  /* The action group moves to a second row when the center column is narrow
+   * (e.g. a split VS Code panel), so Review / Undo All / Keep All stay reachable. */
+  flex-wrap: wrap !important;
+  row-gap: 4px !important;
+  border-bottom: none !important;
+  background: transparent !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-head[aria-expanded="true"] {
+  border-bottom: 1px solid var(--dsh-cw-line-soft) !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-chevron {
+  width: 11px !important;
+  color: var(--dsh-cw-muted) !important;
+  font-size: 10px !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-title {
+  flex: 0 0 auto !important;
+  color: var(--dsh-cw-text-strong) !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-totals {
+  display: inline-flex;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-add { color: var(--dsh-cw-add) !important; }
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-del { color: var(--dsh-cw-del) !important; }
+
+/* Actions read left→right as Review | Undo All | Keep All. */
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-actions {
+  flex: none !important;
+  gap: 6px !important;
+  align-items: center;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-actions > .edrv-sfc-action {
+  height: 26px !important;
+  padding: 0 11px !important;
+  border-radius: 6px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-actions > .edrv-sfc-review {
+  order: 1;
+  color: var(--dsh-cw-text) !important;
+  border-color: var(--dsh-cw-button-border) !important;
+  background: var(--dsh-cw-button-bg) !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-actions > .edrv-sfc-undo {
+  order: 2;
+  color: var(--dsh-cw-del) !important;
+  border-color: var(--dsh-cw-del-border) !important;
+  background: var(--dsh-cw-del-bg) !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-actions > .edrv-sfc-keep {
+  order: 3;
+  color: var(--dsh-cw-add) !important;
+  border-color: var(--dsh-cw-add-border) !important;
+  background: var(--dsh-cw-add-bg) !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-actions > .edrv-sfc-review:hover:not(:disabled) {
+  background: var(--dsh-cw-button-hover) !important;
+  border-color: var(--dsh-cw-chip-border-hover) !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-actions > .edrv-sfc-undo:hover:not(:disabled) { background: var(--dsh-cw-del-bg-hover) !important; }
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-actions > .edrv-sfc-keep:hover:not(:disabled) { background: var(--dsh-cw-add-bg-hover) !important; }
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-actions > .edrv-sfc-action:disabled { opacity: 0.4 !important; }
+
+/* Files become compact horizontal chips (one row, horizontal scroll). */
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-list {
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 6px !important;
+  max-height: none !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  padding: 6px 8px 8px !important;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dsh-cw-scroll-thumb) transparent;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-list::-webkit-scrollbar { height: 6px; }
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-list::-webkit-scrollbar-thumb {
+  background: var(--dsh-cw-scroll-thumb);
+  border-radius: 999px;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-row {
+  flex: 0 0 auto !important;
+  box-sizing: border-box !important;
+  min-height: 26px !important;
+  max-width: 230px;
+  padding: 2px 4px 2px 8px !important;
+  gap: 6px !important;
+  border: 1px solid var(--dsh-cw-chip-border) !important;
+  border-radius: 6px !important;
+  background: var(--dsh-cw-chip-bg) !important;
+  cursor: pointer;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-row:hover {
+  background: var(--dsh-cw-chip-bg-hover) !important;
+  border-color: var(--dsh-cw-chip-border-hover) !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-icon {
+  color: var(--dsh-cw-icon) !important;
+  font-size: 12px;
+  line-height: 1;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-name {
+  flex: 0 1 auto !important;
+  max-width: 132px;
+  color: var(--dsh-cw-text) !important;
+  font-size: 11.5px !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-stat {
+  gap: 4px !important;
+  font-size: 10.5px !important;
+  line-height: 18px !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-row-actions {
+  gap: 0 !important;
+  opacity: 1 !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-icon-btn {
+  width: 20px !important;
+  height: 20px !important;
+  border-radius: 4px !important;
+  font-size: 12px !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-icon-btn:hover:not(:disabled) {
+  background: var(--dsh-cw-icon-btn-hover) !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-notice {
+  padding: 0 10px 8px !important;
+  color: var(--dsh-cw-muted) !important;
+  font-size: 11px !important;
+}
+html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-notice.edrv-sfc-error {
+  color: var(--dsh-cw-del) !important;
+}
+
+/* ── Agent column: the stock Conversation, restyled as Cursor's agent panel ──
+ * Only chrome geometry and the panel tone live here; every Conversation
+ * feature (views, tool cards, tasks, goals, composer) remains the official
+ * component and reads its colors from the DSH tokens overridden above. */
+html[data-dsh-cursor-workbench] [data-slot="main"] {
+  /* Conversation surfaces resolve bg-base for the root and composer fade. */
+  --dsw-alias-bg-base: var(--dsh-cw-panel);
+  background: var(--dsh-cw-panel) !important;
+  border-left: 1px solid var(--dsh-cw-line) !important;
+}
+html[data-dsh-cursor-workbench] [data-slot="main"] [data-conversation-scroll] {
+  scrollbar-width: thin;
+  scrollbar-color: var(--dsh-cw-scroll-thumb) transparent;
+}
+/* Header: title row + view tabs, compact enough for a 280–760px agent column. */
+html[data-dsh-cursor-workbench] [data-slot="main"] header {
+  min-height: 0 !important;
+  padding: 6px 12px 0 10px !important;
+  border-bottom: 1px solid var(--dsh-cw-line) !important;
+  background: var(--dsh-cw-panel) !important;
+}
+html[data-dsh-cursor-workbench] [data-slot="main"] header div:has(> div > nav) {
+  min-height: 28px !important;
+  padding-inline-start: 0 !important;
+}
+html[data-dsh-cursor-workbench] [data-slot="main"] header div:has(> div > nav) nav {
+  gap: 2px !important;
+}
+html[data-dsh-cursor-workbench] [data-slot="main"] header div:has(> [data-conversation-tabs]) {
+  margin-top: 1px !important;
+  padding-left: 0 !important;
+  gap: 8px 14px !important;
+}
+html[data-dsh-cursor-workbench] [data-slot="main"] [data-conversation-tabs] {
+  min-height: 28px !important;
+  gap: 22px !important;
+  flex-wrap: nowrap !important;
+}
+html[data-dsh-cursor-workbench] [data-slot="main"] [data-conversation-tabs] button {
+  min-height: 28px !important;
+  margin: -3px -6px 0 !important;
+  padding: 5px 6px 7px !important;
+  font-size: 12.5px !important;
+}
+
+/* ── Header controls: official sidebar overlay + light/dark switch ───────── */
+html[data-dsh-cursor-workbench] .edrv-wb-headctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+html[data-dsh-cursor-workbench] .edrv-wb-navbtn,
+html[data-dsh-cursor-workbench] .edrv-wb-themebtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsh-cw-navbtn-color);
+  cursor: pointer;
+}
+html[data-dsh-cursor-workbench] .edrv-wb-navbtn:hover,
+html[data-dsh-cursor-workbench] .edrv-wb-navbtn[data-open="true"],
+html[data-dsh-cursor-workbench] .edrv-wb-themebtn:hover {
+  background: var(--dsh-cw-navbtn-hover-bg);
+  border-color: var(--dsh-cw-navbtn-hover-border);
+  color: var(--dsh-cw-text-strong);
+}
+html[data-dsh-cursor-workbench] :is(.edrv-wb-navbtn, .edrv-wb-themebtn):focus-visible {
+  outline: 2px solid var(--dsh-cw-accent);
+  outline-offset: -2px;
+}
+
+/* Navigation overlay: the stock sidebar (sessions / workspaces / plugins /
+ * settings) slides over the workbench instead of occupying a 4th column.
+ * It opens directly to the LEFT of the Agent/Conversation column (anchored
+ * to that column's live width) so the nav does not cover the file explorer.
+ * Shrink on narrow windows instead of running off the left edge. */
+html[data-dsh-cursor-workbench][data-dsh-cursor-nav="open"] [data-slot="root"] > div:has(> [data-rightbar-col])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  background: var(--dsh-cw-backdrop);
+}
+html[data-dsh-cursor-workbench][data-dsh-cursor-nav="open"] [data-slot="root"] > div > div:has([data-slot="sidebar"]) {
+  display: block !important;
+  position: fixed !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  left: auto !important;
+  right: var(--dsh-cw-agent-width) !important;
+  width: min(304px, calc(100vw - var(--dsh-cw-agent-width))) !important;
+  min-width: 0 !important;
+  height: 100vh !important;
+  z-index: 80 !important;
+  background: var(--dsh-cw-panel) !important;
+  border-left: 1px solid var(--dsh-cw-panel-border) !important;
+  border-right: 1px solid var(--dsh-cw-panel-border) !important;
+  box-shadow: -16px 0 40px var(--dsh-cw-overlay-shadow);
+  overflow: hidden !important;
+}
+html[data-dsh-cursor-workbench][data-dsh-cursor-nav="open"] [data-slot="sidebar"] {
+  height: 100% !important;
+  background: var(--dsh-cw-panel) !important;
+}
+/* Collapsing the stock sidebar inside the overlay would leave only its rail;
+ * the overlay closer is the workbench button (or Esc / clicking outside). */
+html[data-dsh-cursor-workbench][data-dsh-cursor-nav="open"] [data-slot="sidebar"] [data-sidebar-toggle="true"] {
+  display: none !important;
+}
+
+/* ── Agent column resize handle ─────────────────────────────────────────────
+ * Sits on the boundary between the editor and Agent columns. The hit area is
+ * 9px wide; a 1px accent line is revealed on hover, keyboard focus, or while
+ * dragging. Position follows the same variable the grid consumes. */
+html[data-dsh-cursor-workbench] .edrv-wb-agent-resize {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: calc(100% - var(--dsh-cw-agent-width) - 4px);
+  width: 9px;
+  z-index: 55;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+  -webkit-app-region: no-drag;
+}
+html[data-dsh-cursor-workbench] .edrv-wb-agent-resize::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+html[data-dsh-cursor-workbench] .edrv-wb-agent-resize:hover::after,
+html[data-dsh-cursor-workbench] .edrv-wb-agent-resize[data-dragging="1"]::after,
+html[data-dsh-cursor-workbench] .edrv-wb-agent-resize:focus-visible::after {
+  background: var(--dsh-cw-resizer-active);
+  box-shadow: 0 0 0 1px var(--dsh-cw-resizer-glow);
+}
+html[data-dsh-cursor-workbench][data-dsh-cw-resizing] {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+html[data-dsh-cursor-workbench][data-dsh-cw-resizing] * {
+  cursor: col-resize !important;
+}

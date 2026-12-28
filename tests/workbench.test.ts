@@ -1,0 +1,127 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  AGENT_MAX_WIDTH, AGENT_MIN_CENTER, AGENT_MIN_WIDTH, WORKBENCH_ATTR,
+  clampAgentWidth, installWorkbench, maxAgentWidth,
+} from '../src/client/workbench.js'
+
+/**
+ * installWorkbench is DOM-gated. These tests run in the Node environment, so
+ * they install a minimal document stub and assert the layout-marker lifecycle
+ * plus the Agent-width math that the resize handle relies on. The browser-only
+ * handle and shortcut wiring are validated end-to-end against a live DSH page.
+ */
+interface StubDocument {
+  attrs: Map<string, string>
+  documentElement: {
+    setAttribute: (name: string, value: string) => void
+    removeAttribute: (name: string) => void
+  }
+}
+
+function stubDocument(): StubDocument {
+  const attrs = new Map<string, string>()
+  return {
+    attrs,
+    documentElement: {
+      setAttribute: (name, value) => { attrs.set(name, value) },
+      removeAttribute: (name) => { attrs.delete(name) },
+    },
+  }
+}
+
+const globals = globalThis as unknown as { document?: unknown }
+let previousDocument: unknown
+let hadDocument = false
+
+function useDocument(doc: StubDocument): void {
+  if (!hadDocument) {
+    hadDocument = Object.prototype.hasOwnProperty.call(globalThis, 'document')
+    previousDocument = globals.document
+  }
+  globals.document = doc
+}
+
+afterEach(() => {
+  if (hadDocument) {
+    globals.document = previousDocument
+    hadDocument = false
+    previousDocument = undefined
+  } else {
+    delete globals.document
+  }
+})
+
+describe('cursor-like workbench marker', () => {
+  it('sets the layout marker on mount and removes it on dispose', () => {
+    const doc = stubDocument()
+    useDocument(doc)
+    let cleanup: (() => void) | undefined
+    const ctx = {
+      effect: (fn: () => (() => void)) => { cleanup = fn() },
+      get: () => undefined,
+    }
+    installWorkbench(ctx)
+    expect(doc.attrs.get(WORKBENCH_ATTR)).toBe('1')
+    expect(typeof cleanup).toBe('function')
+    cleanup?.()
+    expect(doc.attrs.has(WORKBENCH_ATTR)).toBe(false)
+  })
+
+  it('follows DSH themes instead of forcing a dark preference', () => {
+    const doc = stubDocument()
+    useDocument(doc)
+    const calls: string[] = []
+    const ctx = {
+      effect: (fn: () => (() => void)) => { fn() },
+      get: () => ({
+        getTheme: () => ({ preference: 'light', active: { colorScheme: 'light' } }),
+        setTheme: (id: string) => { calls.push(id) },
+      }),
+      on: () => () => {},
+    }
+    installWorkbench(ctx)
+    expect(calls).toEqual([])
+    expect(doc.attrs.get(WORKBENCH_ATTR)).toBe('1')
+  })
+
+  it('mounts even without a theme service or a real document body', () => {
+    const doc = stubDocument()
+    useDocument(doc)
+    const missing = {
+      effect: (fn: () => (() => void)) => { fn() },
+      get: () => undefined,
+    }
+    expect(() => installWorkbench(missing)).not.toThrow()
+    expect(doc.attrs.get(WORKBENCH_ATTR)).toBe('1')
+  })
+})
+
+describe('Agent column width math', () => {
+  it('keeps a minimum editor width at wide viewports but caps the Agent column', () => {
+    expect(maxAgentWidth(1800, 345)).toBe(AGENT_MAX_WIDTH)
+    expect(maxAgentWidth(1440, 345)).toBe(715)
+    expect(maxAgentWidth(1440, 50)).toBe(760)
+  })
+
+  it('never returns less than the minimum Agent width on cramped windows', () => {
+    expect(maxAgentWidth(1024, 345)).toBe(299)
+    expect(maxAgentWidth(900, 345)).toBe(AGENT_MIN_WIDTH)
+    expect(maxAgentWidth(600, 345)).toBe(AGENT_MIN_WIDTH)
+  })
+
+  it('clamps dragged values on both sides for the current geometry', () => {
+    expect(clampAgentWidth(1000, 1800, 345)).toBe(760)
+    expect(clampAgentWidth(1000, 1440, 345)).toBe(715)
+    expect(clampAgentWidth(100, 1800, 345)).toBe(AGENT_MIN_WIDTH)
+    expect(clampAgentWidth(500, 1024, 345)).toBe(299)
+    // A collapsed explorer frees room for the Agent column again.
+    expect(clampAgentWidth(500, 1024, 50)).toBe(500)
+    // Invalid persisted values fall back to the minimum instead of NaN.
+    expect(clampAgentWidth(Number.NaN, 1800, 345)).toBe(AGENT_MIN_WIDTH)
+  })
+
+  it('keeps the configured minimum editor reserve and agent bounds coherent', () => {
+    expect(AGENT_MIN_CENTER).toBeGreaterThan(0)
+    expect(AGENT_MAX_WIDTH).toBeGreaterThanOrEqual(AGENT_MIN_WIDTH)
+  })
+})

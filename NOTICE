@@ -1,0 +1,33 @@
+DeepSeek Harness Code (DSHCode)
+Copyright (c) 2026 DeepSeek Harness Code contributors
+Licensed under the MIT License (see LICENSE).
+
+DeepSeek Harness Code is a heavily modified fork of CursorLike v0.1.2:
+
+  CursorLike
+  https://github.com/leifangwen88/dsh-cursorlike
+  Copyright (c) 2026 CursorLike contributors
+  Licensed under the MIT License
+
+CursorLike is itself a fork of dsh-vscode-mode 0.20.2:
+
+  dsh-vscode-mode
+  https://github.com/Lenonss/DSH_VsCodeMode
+  Copyright (c) 2026 LiuZiLong
+  Licensed under the MIT License
+
+Both upstream projects are licensed under the MIT License. The upstream MIT
+license text is retained in the LICENSE file. Portions of the source,
+architecture and documentation are derived from those projects.
+
+DeepSeek Harness (DSH) is a separate upstream runtime dependency and is not
+bundled in this repository; refer to DSH's own license and notices.
+
+Bundled third-party assets keep their own notices:
+
+  Monaco Editor       — MIT, assets/vendor/monaco/LICENSE
+                       (ThirdPartyNotices: assets/vendor/monaco/ThirdPartyNotices.txt)
+  PDF.js              — Apache-2.0, assets/vendor/pdfjs/ (cmaps/LICENSE etc.)
+
+DeepSeek Harness Code is a community project and is not affiliated with
+DeepSeek, Cursor / Anysphere, or the upstream maintainers.

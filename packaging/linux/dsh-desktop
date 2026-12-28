@@ -1,0 +1,181 @@
+#!/bin/bash
+# DeepSeek Harness Code — Linux 桌面启动器。
+#
+# 行为：
+# - 目标端口上是本启动器维护的 DSH 服务：复用该服务，直接打开 App 窗口；
+# - 目标端口上是其它 DSH 服务（例如 VS Code 扩展或手动启动的）：先优雅停止，再启动独立服务；
+# - 目标端口被非 DSH 程序占用：不杀进程，只提示；
+# - 需要时后台启动 `dsh web --host <host> --port <port> --no-open`，解析带 token 的 URL，
+#   用 Edge/Chrome/Chromium 的 `--app=` 模式打开（无地址栏、无标签页），不可用时退化为普通浏览器。
+#
+# 环境变量：
+#   DSH_DESKTOP_BIN         dsh 可执行文件路径（缺省取 PATH 中的 dsh）
+#   DSH_DESKTOP_HOST        DSH 监听地址（缺省 127.0.0.1）
+#   DSH_DESKTOP_PORT        DSH 端口（缺省 3080）
+#   DSH_DESKTOP_STATE_DIR   状态/日志目录（缺省 ${XDG_STATE_HOME:-~/.local/state}/dsh-desktop）
+#   DSH_DESKTOP_NO_OPEN=1   不打开浏览器，只把 URL 打印到 stdout
+#   DSH_DESKTOP_BROWSER     指定 App 模式浏览器（缺省探测 Edge/Chrome/Chromium）
+set -u
+
+HOST="${DSH_DESKTOP_HOST:-127.0.0.1}"
+PORT="${DSH_DESKTOP_PORT:-3080}"
+STATE_DIR="${DSH_DESKTOP_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/dsh-desktop}"
+LOG_FILE="$STATE_DIR/web.log"
+PID_FILE="$STATE_DIR/web.pid"
+URL_FILE="$STATE_DIR/url"
+LOCK_FILE="$STATE_DIR/launch.lock"
+DSH_BIN="${DSH_DESKTOP_BIN:-}"
+NO_OPEN="${DSH_DESKTOP_NO_OPEN:-0}"
+
+# 桌面会话的 PATH 通常不含 ~/.local/bin 和 nvm；clangd / Pyright 依赖它。
+# 取已安装的最高 Node 版本，供 Pyright 等以 `/usr/bin/env node` 启动的语言服务器使用。
+NVM_BIN="$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -n 1 || true)"
+export PATH="$HOME/.local/bin:${NVM_BIN:+$NVM_BIN:}$HOME/.local/share/pnpm/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+
+if [ -z "$DSH_BIN" ] && command -v dsh >/dev/null 2>&1; then
+  DSH_BIN="$(command -v dsh)"
+fi
+
+umask 077
+mkdir -p "$STATE_DIR" || exit 1
+chmod 700 "$STATE_DIR" 2>/dev/null || true
+
+notify() {
+  local msg="$1"
+  echo "$msg" >&2
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "DeepSeek Harness Code" "DeepSeek Harness Code" "$msg" >/dev/null 2>&1 || true
+  elif command -v zenity >/dev/null 2>&1; then
+    zenity --error --title="DeepSeek Harness Code" --text="$msg" >/dev/null 2>&1 || true
+  fi
+}
+
+fail() {
+  notify "$1"
+  exit 1
+}
+
+[ -n "$DSH_BIN" ] && [ -x "$DSH_BIN" ] || fail "未找到 dsh 命令。请先安装 DSH，并确保 dsh 在 PATH 中，或设置 DSH_DESKTOP_BIN=/path/to/dsh"
+command -v ss >/dev/null 2>&1 || fail "缺少 ss 命令，无法探测 DSH 服务"
+command -v flock >/dev/null 2>&1 || fail "缺少 flock 命令"
+
+# 防止并发双击启动两个服务
+exec 9>"$LOCK_FILE"
+flock -w 60 9 || fail "启动器正在运行，请稍后再试"
+
+listener_pid() {
+  ss -ltnp "sport = :$PORT" 2>/dev/null | grep -oP 'pid=\K[0-9]+' | head -n 1
+}
+
+is_dsh_pid() {
+  local pid="$1" args
+  [ -n "$pid" ] || return 1
+  args="$(ps -p "$pid" -o args= 2>/dev/null || true)"
+  case "$args" in
+    *"@deepseek-ai/dsh/lib/bin.js"*|*"/.local/bin/dsh web"*|*" dsh web "*|*"/dsh web "*) return 0 ;;
+  esac
+  return 1
+}
+
+is_ours() {
+  local pid="$1" saved=""
+  [ -n "$pid" ] && [ -f "$PID_FILE" ] || return 1
+  saved="$(cat "$PID_FILE" 2>/dev/null || true)"
+  [ "$saved" = "$pid" ] && is_dsh_pid "$pid"
+}
+
+stop_dsh() {
+  local pid="$1"
+  kill -TERM "$pid" 2>/dev/null || true
+  for _ in $(seq 1 100); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -KILL "$pid" 2>/dev/null || true
+    sleep 0.2
+  fi
+  for _ in $(seq 1 100); do
+    [ -z "$(listener_pid)" ] && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+# Chromium 系浏览器的 App 模式：独立窗口，无地址栏 / 标签栏，看起来像桌面 IDE。
+launch_app_window() {
+  local bin="$1" url="$2"
+  nohup "$bin" --app="$url" --start-maximized >/dev/null 2>&1 9>&- &
+}
+
+open_url() {
+  local url="$1"
+  if [ "$NO_OPEN" = "1" ]; then
+    printf '%s\n' "$url"
+    return 0
+  fi
+  local app_browser="${DSH_DESKTOP_BROWSER:-}"
+  if [ -n "$app_browser" ] && command -v "$app_browser" >/dev/null 2>&1; then
+    launch_app_window "$app_browser" "$url"
+    return 0
+  fi
+  local b
+  for b in microsoft-edge google-chrome google-chrome-stable chromium chromium-browser; do
+    if command -v "$b" >/dev/null 2>&1; then
+      launch_app_window "$b" "$url"
+      return 0
+    fi
+  done
+  # 没有支持 --app 的 Chromium 系浏览器时才退化为普通浏览器标签
+  if command -v xdg-open >/dev/null 2>&1; then
+    nohup xdg-open "$url" >/dev/null 2>&1 9>&- &
+    return 0
+  fi
+  fail "找不到可用的浏览器打开命令（Edge/Chrome --app 或 xdg-open）"
+}
+
+CUR_PID="$(listener_pid)"
+if [ -n "$CUR_PID" ]; then
+  if is_dsh_pid "$CUR_PID"; then
+    if is_ours "$CUR_PID" && [ -s "$URL_FILE" ]; then
+      # 本启动器启动的服务仍在运行：直接复用，避免重启中断会话
+      open_url "$(cat "$URL_FILE")"
+      exit 0
+    fi
+    # 旧 DSH 服务（典型是 VS Code 扩展启动的）：先关掉再独立启动
+    stop_dsh "$CUR_PID" || fail "端口 $PORT 上的旧 DSH 服务未能在超时内停止"
+  else
+    COMM="$(ps -p "$CUR_PID" -o comm= 2>/dev/null | head -n 1)"
+    fail "端口 $PORT 被其它程序占用（pid $CUR_PID，$COMM），未关闭它"
+  fi
+fi
+
+rm -f "$PID_FILE" "$URL_FILE" 2>/dev/null || true
+: > "$LOG_FILE" 2>/dev/null || fail "无法写入日志文件：$LOG_FILE"
+
+# 9>&-：不让后台 DSH 继承启动器的锁描述符，否则服务存活期间后续双击都会拿不到锁
+nohup "$DSH_BIN" web --host "$HOST" --port "$PORT" --no-open >"$LOG_FILE" 2>&1 </dev/null 9>&- &
+NEW_PID=$!
+printf '%s\n' "$NEW_PID" > "$PID_FILE"
+
+URL=""
+for _ in $(seq 1 600); do
+  if [ -s "$LOG_FILE" ]; then
+    URL="$(grep -oE 'http://[^[:space:]]*token=[^[:space:]]+' "$LOG_FILE" 2>/dev/null | head -n 1 || true)"
+    [ -n "$URL" ] && break
+  fi
+  kill -0 "$NEW_PID" 2>/dev/null || break
+  sleep 0.1
+done
+
+if [ -z "$URL" ]; then
+  tail -n 20 "$LOG_FILE" >&2 2>/dev/null || true
+  kill "$NEW_PID" 2>/dev/null || true
+  rm -f "$PID_FILE"
+  fail "DSH 启动失败，请查看日志：$LOG_FILE"
+fi
+
+printf '%s\n' "$URL" > "$URL_FILE"
+chmod 600 "$URL_FILE" 2>/dev/null || true
+open_url "$URL"
+exit 0

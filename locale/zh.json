@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DeepSeek Harness Code",
+    "description": "DeepSeek Harness Code（DSHCode）—— 面向 DeepSeek Harness 的 Cursor 式编码工作台：三栏布局、Monaco 编辑器、按会话累计的差异审查、C/C++（clangd）与 Python（Pyright）语言智能，以及独立 Linux 桌面启动器。MIT 开源，基于 CursorLike 的重度修改 fork。"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DeepSeek Harness Code",
+    "description": "DeepSeek Harness Code (DSHCode) — a Cursor-style coding workbench for DeepSeek Harness: three-column workbench, Monaco editor, cumulative per-session diff review, C/C++ (clangd) and Python (Pyright) language intelligence, and a standalone Linux desktop launcher. Open source (MIT); heavily modified fork of CursorLike."
+  }
+}
