@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   AGENT_MAX_WIDTH, AGENT_MIN_CENTER, AGENT_MIN_WIDTH, WORKBENCH_ATTR,
@@ -123,5 +124,16 @@ describe('Agent column width math', () => {
   it('keeps the configured minimum editor reserve and agent bounds coherent', () => {
     expect(AGENT_MIN_CENTER).toBeGreaterThan(0)
     expect(AGENT_MAX_WIDTH).toBeGreaterThanOrEqual(AGENT_MIN_WIDTH)
+  })
+})
+
+describe('sidebar overlay outside click', () => {
+  it('closes on a deferred click instead of pointerdown, so portal menus receive the click', () => {
+    const source = readFileSync(new URL('../src/client/ui/WorkbenchNav.tsx', import.meta.url), 'utf8')
+    // 账号/工作区菜单是 portal，节点在 sidebar DOM 之外；在 pointerdown 阶段先关闭浮层
+    // 会让随后的 click 落在被重排后的其他元素上（点击「设置」丢事件）。
+    expect(source).toContain("document.addEventListener('click', onClickOutside, true)")
+    expect(source).toContain('window.setTimeout(() => {')
+    expect(source).not.toMatch(/addEventListener\('pointerdown',\s*onPointerDown/)
   })
 })

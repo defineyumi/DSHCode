@@ -82,19 +82,35 @@ export function WorkbenchNav(props: { ctx?: any }): React.ReactElement {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') setOpen(false)
     }
-    const onPointerDown = (event: PointerEvent): void => {
+    /*
+     * 必须用 click（且延后一拍关闭浮层）而不是 pointerdown 立即关闭：
+     * 账号/工作区等菜单是 portal，节点在 [data-slot="sidebar"] 之外。若在
+     * pointerdown 捕获阶段就 setOpen(false)，浮层会先卸载，随后的 click 落到
+     * 被布局重排后的别的元素上（实测点「设置」会丢失，设置页打不开）。
+     * 捕获到 click 后延后到当前事件处理完再关闭，让菜单项的 onClick 先执行。
+     */
+    let closeTimer: number | undefined
+    const onClickOutside = (event: MouseEvent): void => {
       const target = event.target
       if (!(target instanceof Element)) return
       if (target.closest('[data-slot="sidebar"]')) return
       if (target.closest('[data-dsh-cursor-nav-toggle]')) return
-      setOpen(false)
+      if (closeTimer !== undefined) window.clearTimeout(closeTimer)
+      closeTimer = window.setTimeout(() => {
+        closeTimer = undefined
+        setOpen(false)
+      }, 0)
     }
     document.addEventListener('keydown', onKey, true)
-    document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('click', onClickOutside, true)
     return () => {
       root.removeAttribute(NAV_ATTR)
       document.removeEventListener('keydown', onKey, true)
-      document.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('click', onClickOutside, true)
+      if (closeTimer !== undefined) {
+        window.clearTimeout(closeTimer)
+        closeTimer = undefined
+      }
       if (expandedByUs.current) {
         expandedByUs.current = false
         toggleOfficialSidebar(ctx)
