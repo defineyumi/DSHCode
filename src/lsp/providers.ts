@@ -395,6 +395,26 @@ export function candidateClangdServers(home = dshHome()): { path: string; label:
 }
 
 /**
+ * clangd 启动附加参数：允许查询系统编译器，取回真实的系统头搜索路径。
+ *
+ * 为什么不加会出问题：clangd 处理 CMake 生成的 GCC 编译命令时，如果没有
+ * `--query-driver`，它不会真正执行 `/usr/bin/c++ -E -v`，而是按内置猜测的
+ * GCC 版本找系统头；本机是 GCC 11、clangd 猜成 GCC 12，于是 `<array>` 等
+ * 标准头全部找不到，`#if defined(...)` 功能块里的符号也无法跳转。
+ * Windows 的编译器发现方式不同，暂不追加（保持原有 argv）。
+ * @author ddj 2026年12月28号
+ * @param platform 平台标识（缺省当前平台；测试可注入）
+ * @returns 传给 clangd 的附加参数
+ */
+export function clangdQueryDriverArgs(platform = process.platform): string[] {
+  if (platform === 'win32') return []
+  const globs = platform === 'darwin'
+    ? ['/usr/bin/*', '/usr/local/bin/*', '/opt/homebrew/bin/*', '/opt/local/bin/*']
+    : ['/usr/bin/*', '/usr/local/bin/*']
+  return ['--query-driver=' + globs.join(',')]
+}
+
+/**
  * Python 自动发现候选：PATH → ~/.local/bin → pnpm → nvm 各 Node 版本的 bin。
  * 支持 Pyright（npm install -g pyright）与 basedpyright（pip install basedpyright）。
  * 同一可执行经多个路径命中时按 realpath 去重（软链不会重复展示）。
@@ -570,13 +590,13 @@ export function resolveClangdProvider(manual?: { command?: string; path?: string
   const base = { languageId: 'cpp' }
   const manualResolved = manualSpec(manual)
   if (manualResolved.ready) {
-    return { ...base, kind: 'manual', argv: manualResolved.argv, cwd: manualResolved.cwd, ready: true, providerName: 'clangd' }
+    return { ...base, kind: 'manual', argv: [...manualResolved.argv, ...clangdQueryDriverArgs()], cwd: manualResolved.cwd, ready: true, providerName: 'clangd' }
   }
   return resolveCached('cpp', manual, home, (h) => {
     const ext = extensionProviderFor('cpp')
-    if (ext) return ext
+    if (ext) return { ...ext, argv: [...ext.argv, ...clangdQueryDriverArgs()] }
     const best = candidateClangdServers(h)[0]
-    if (best) return { ...base, kind: 'discover', argv: [best.path], ready: true, providerName: 'clangd' }
+    if (best) return { ...base, kind: 'discover', argv: [best.path, ...clangdQueryDriverArgs()], ready: true, providerName: 'clangd' }
     return {
       ...base, kind: 'none', argv: [], ready: false,
       reason: manualResolved.reason ?? '未发现 clangd（可安装 clangd、在 VS Code 安装 clangd 扩展，或在设置页手动指定路径）',

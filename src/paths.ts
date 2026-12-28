@@ -28,7 +28,7 @@ export const TREE_CACHE_SCHEMA = 1
 /** UI 状态镜像 schema 版本（文件名携带；版本递增即触发旧版清理）。 */
 export const UI_STATE_SCHEMA = 1
 /** LSP provider 发现缓存 schema 版本（格式变更即递增，旧文件自动失效）。 */
-export const LSP_SPEC_CACHE_SCHEMA = 4
+export const LSP_SPEC_CACHE_SCHEMA = 5
 /** 树缓存保留期：超期文件视为废弃（工作区搬迁/废弃残留）。 */
 export const TREE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 /** 插件缓存目录总预算：超限按 mtime 从旧到新删文件，防任意增长撑爆磁盘（最后兜底）。 */

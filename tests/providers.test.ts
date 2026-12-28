@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { candidateCSharpServers, candidatesFor, dotnetCandidates, dotnetWithRuntime, findSdkRoot, resolveCSharpProvider, resolveLuaProvider, sdkEnvOf, sdkVersionOf } from '../src/lsp/providers.js'
+import { candidateCSharpServers, candidatesFor, clangdQueryDriverArgs, dotnetCandidates, dotnetWithRuntime, findSdkRoot, resolveCSharpProvider, resolveClangdProvider, resolveLuaProvider, sdkEnvOf, sdkVersionOf } from '../src/lsp/providers.js'
 
 /** 本轮测试创建的临时 home（afterEach 统一清理）。 */
 const homes: string[] = []
@@ -103,6 +103,33 @@ describe('candidateCSharpServers', () => {
     const found = candidateCSharpServers(home)
     expect(found.roslynVersion).toBe('2.98.1')
     expect(found.roslynDll).toContain('2.98.1')
+  })
+})
+
+describe('clangdQueryDriverArgs', () => {
+  it('Linux/macOS 追加 --query-driver 让 clangd 查询系统编译器，Windows 不追加', () => {
+    expect(clangdQueryDriverArgs('linux')).toEqual(['--query-driver=/usr/bin/*,/usr/local/bin/*'])
+    expect(clangdQueryDriverArgs('darwin')).toEqual(['--query-driver=/usr/bin/*,/usr/local/bin/*,/opt/homebrew/bin/*,/opt/local/bin/*'])
+    expect(clangdQueryDriverArgs('win32')).toEqual([])
+  })
+
+  it.skipIf(process.platform === 'win32')('自动发现的 clangd 启动参数包含 --query-driver', () => {
+    const home = makeHome()
+    const binDir = join(home, 'fake-bin')
+    mkdirSync(binDir, { recursive: true })
+    const clangd = join(binDir, 'clangd')
+    writeFileSync(clangd, 'fake')
+    const previousPath = process.env.PATH
+    process.env.PATH = binDir + (previousPath ? ':' + previousPath : '')
+    try {
+      const spec = resolveClangdProvider(undefined, home)
+      expect(spec.kind).toBe('discover')
+      expect(spec.argv[0]).toBe(clangd)
+      expect(spec.argv.slice(1)).toContain('--query-driver=/usr/bin/*,/usr/local/bin/*')
+    } finally {
+      if (previousPath === undefined) delete process.env.PATH
+      else process.env.PATH = previousPath
+    }
   })
 })
 

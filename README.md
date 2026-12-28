@@ -42,6 +42,7 @@ DeepSeek Harness Code（简称 **DSHCode**）是运行在 DeepSeek Harness（DSH
   - **C/C++**：clangd（转到定义、查找所有引用、悬停、补全、大纲、诊断、语义高亮）；
   - **Python**：Pyright / basedpyright（同上）；
   - 自动发现语言服务器（PATH、`~/.local/bin`、pnpm、nvm 各 Node 版本 `bin`、VS Code/Cursor 的 clangd 扩展目录），也可在设置页手动指定命令/路径；
+  - 自动启动 clangd 时传入 `--query-driver` 查询系统编译器，避免标准 C++ 头（如 `<array>`）搜索路径猜错；clangd 不读取 `.vscode/c_cpp_properties.json`，功能开关宏请写入项目 `.clangd` 的 `CompileFlags.Add`；
   - 语言服务器未安装或启动失败时明确降级，不影响语法高亮与编辑；
   - **Lua / C# 的语言服务器支持已在本 fork 中移除**（保留语法高亮与 fallback 大纲）。
 - **外观** — 亮 / 暗 / 跟随系统；「设置 → DeepSeek Harness Code → 差异外观」可按主题分别调节新增行/删除行颜色、对比度（50%–200%）与透明度（0%–100%），即时预览并自动保存。
@@ -179,7 +180,7 @@ npm test -- --testTimeout=15000
 npm run build
 ```
 
-当前基线：**108 个测试文件通过；1413 项通过，1 项跳过**。
+当前基线：**108 个测试文件通过；1415 项通过，1 项跳过**。
 
 主要目录：
 
