@@ -10,7 +10,7 @@
 import React from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { EditorPane, EditorSplit, PassiveEditor, GroupPathbar } from './EditorPane.js'
+import { EditorPane, EditorSplit, PassiveEditor } from './EditorPane.js'
 import { FloatingEditor } from './FloatingEditor.js'
 import { LargeTextView } from './LargeTextView.js'
 import { FloatingWindow } from './FloatingWindow.js'
@@ -103,6 +103,7 @@ import {
 } from '../tabActions.js'
 import { getMaxOpenEditors } from '../editorLimit.js'
 import { buildTabMenu } from '../tabMenu.js'
+import { tabPathHints } from '../tabLabels.js'
 import { createSaveTimer } from '../saveDebounce.js'
 import { ContextMenu } from './ContextMenu.js'
 import { promptName } from './PromptDialog.js'
@@ -3908,6 +3909,8 @@ export function EditorView(props) {
     const replace = (current) => current === node ? { ...current, ratio } : 'group' in current ? current : { ...current, first: replace(current.first), second: replace(current.second) }
     setWorkbench((current) => ({ ...current, tree: replace(current.tree) }))
   }
+  // 同名页签路径消歧：跨分组统计所有打开的文件页签（计划预览页签不在 group.tabs 内，不参与）。
+  const tabDirs = tabPathHints(workbench.groups.flatMap((group) => group.tabs.map((tab) => tab.path)), cwd)
   /** @private @author ddj 2026年10月14号 @param id Leaf id. @returns Tabs and either focused full-feature editor or independent passive view. */
   function renderGroup(id, floating) {
     const group = workbench.groups.find((item) => item.id === id)
@@ -3919,10 +3922,9 @@ export function EditorView(props) {
     const chrome = !floating && id === rowOwner
     // 计划预览占用的正文只会在焦点组里；承载页签行的组同时收起磁盘选中态，保证整屏只有计划页签一条下划线。
     const hideDiskActive = Boolean(planActive) && (chrome || focused)
-    return React.createElement(EditorPane, { key: id, group, focused, dirty: dirtyMap, suppressActive: hideDiskActive, tabsRef: chrome ? tabsHostRef : undefined, extras: chrome ? planTabExtras : undefined, onSelect: selectGroup, onClose: closeTab, onMenu: paneMenu, onDrag: dragTab, consumeClick: consumeDrag },
-      focused ? React.createElement('div', { className: 'edrv-full-slot', ref: mountFull }) : React.createElement(React.Fragment, null,
-        React.createElement(GroupPathbar, { path: group.active, onFocus: () => selectGroup(id) }),
-        React.createElement(PassiveEditor, { key: JSON.stringify([scope, sessionId, group.active]), path: group.active, groupId: id, mount: passiveMount })))
+    return React.createElement(EditorPane, { key: id, group, focused, dirty: dirtyMap, suppressActive: hideDiskActive, tabsRef: chrome ? tabsHostRef : undefined, extras: chrome ? planTabExtras : undefined, tools: chrome ? mdToggleEl : undefined, pathDescriptions: tabDirs, onSelect: selectGroup, onClose: closeTab, onMenu: paneMenu, onDrag: dragTab, consumeClick: consumeDrag },
+      focused ? React.createElement('div', { className: 'edrv-full-slot', ref: mountFull })
+        : React.createElement(PassiveEditor, { key: JSON.stringify([scope, sessionId, group.active]), path: group.active, groupId: id, mount: passiveMount }))
   }
   /** @private @author ddj 2026年10月14号 @param node Layout subtree. @returns Recursive resizable panes. */
   function renderTree(node) {
@@ -3944,23 +3946,22 @@ export function EditorView(props) {
   // 真实键位（DSH 在 Web/Linux 下仅允许少数快捷键，此时 chordOf 为 null）：没有键位时不要写死假快捷键。
   const quickOpenChord = chordOf('edrv.quickOpen')
   const showCommandsChord = chordOf('edrv.showCommands')
+  // 普通文件不再渲染路径栏（完整路径看页签悬停 title）；计划预览仍保留其只读说明条。
   const pathBar = activePlan ? React.createElement('div', { className: 'edrv-pathbar', title: activePlan.address },
     React.createElement('span', { className: 'edrv-pb-name' }, activePlan.title),
-    React.createElement('span', { className: 'edrv-pb-meta' }, '计划预览 · 只读 · 审批请使用对话中的官方控件'))
-    : React.createElement('div', { className: 'edrv-pathbar', title: active || '' },
-    React.createElement('span', { className: 'edrv-pb-name' }, active ? String(active).split(/[\\/]/).pop() : '未打开文件'),
-    React.createElement('span', { className: 'edrv-pb-full' }, active || (quickOpenChord ? '按 ' + quickOpenChord + ' 快速打开文件' : '从左侧资源管理器打开文件')),
-    // Markdown 预览/源码切换（需求 4）：仅 .md 文件出现；命令栏与 Ctrl+Shift+V 为同一动作
-    (isMdActive ? React.createElement('button', {
-      className: 'edrv-pill edrv-pill-ghost edrv-pb-mdbtn',
-      title: (mdPreviewing ? '切回源码编辑' : '预览 Markdown') + '（' + (chordOf('edrv.toggleMarkdownPreview') ?? '未绑定') + '）',
-      onClick: () => toggleMdPreview(active),
-    }, mdPreviewing ? '源码' : '预览') : null),
-    (mdPreviewing ? React.createElement('span', { className: 'edrv-pb-meta' }, '预览') : null),
-    (active && !isImageActive && langOf(active) ? React.createElement('span', { className: 'edrv-pb-meta' }, langOf(active)) : null),
-    (isImageActive && imgSize ? React.createElement('span', { className: 'edrv-pb-meta' }, imgSize.w + '×' + imgSize.h) : null),
-    (cursor ? React.createElement('span', { className: 'edrv-pb-meta' }, cursor) : null),
-    (status ? React.createElement('span', { className: 'edrv-pb-meta edrv-pb-status' }, status) : null))
+    React.createElement('span', { className: 'edrv-pb-meta' }, '计划预览 · 只读 · 审批请使用对话中的官方控件')) : null
+
+  // Markdown 源码/预览：唯一入口放在页签行右侧；此前路径栏与预览工具条各有一个「源码」，重复。
+  const mdToggleChord = chordOf('edrv.toggleMarkdownPreview')
+  const mdToggleEl = (isMdActive && !activePlan)
+    ? React.createElement('div', { className: 'edrv-tabs-tools' },
+        React.createElement('button', {
+          className: 'edrv-pill edrv-pill-ghost edrv-pb-mdbtn',
+          title: (mdPreviewing ? '切回源码编辑' : '预览 Markdown') + (mdToggleChord ? '（' + mdToggleChord + '）' : ''),
+          'aria-label': mdPreviewing ? '切换到源码' : '预览 Markdown',
+          onClick: () => toggleMdPreview(active),
+        }, mdPreviewing ? '源码' : '预览'))
+    : null
 
   // C/C++ 共用 host 侧 clangd（languageId=cpp）；.c/.h 的 Monaco 模型语言是 c。
   const rawLspLanguage = active ? langOf(active) : ''
@@ -4010,9 +4011,14 @@ export function EditorView(props) {
       }, React.createElement('span', { className: 'edrv-sp-lsp' }, diskFlag.kind === 'deleted' ? '⚠ 外部已删除' : '⚠ 外部已修改'))
     : null
 
-  // 底部状态栏：单行多段——LSP 段居左（弹性吸收空闲宽度），外部改动段与 AI 段固定右对齐
-  const statusBar = (lspSeg || aiSeg || diskSeg)
-    ? React.createElement('div', { className: 'edrv-statusbar' }, lspSeg, diskSeg, aiSeg)
+  // 路径栏移除后，加载/保存/操作失败等临时反馈迁到这里，避免静默丢反馈。
+  const statusSeg = status
+    ? React.createElement('span', { className: 'edrv-status-seg', style: { display: 'inline-flex', alignItems: 'center', minWidth: 0, flex: '0 1 auto' } },
+        React.createElement('span', { className: 'edrv-sp-status', title: String(status) }, String(status)))
+    : null
+  // 底部状态栏：单行多段——LSP 段居左（弹性吸收空闲宽度），状态段/外部改动段与 AI 段靠右
+  const statusBar = (lspSeg || statusSeg || aiSeg || diskSeg)
+    ? React.createElement('div', { className: 'edrv-statusbar' }, lspSeg, statusSeg, diskSeg, aiSeg)
     : null
 
   // 页签行不再挂常驻工具条（原先的 +/后退/前进/切换面板/刷新/快速打开一行与左侧栏重复）。
@@ -4154,7 +4160,6 @@ export function EditorView(props) {
       key: 'edrv-md-' + active,
       text: content,
       sourcePath: cwd && active ? absoluteOf(active, cwd) : undefined,
-      onToggleSource: () => toggleMdPreview(active),
       onReload: () => reloadFile(),
       onOpenFile: (path, line) => openFileAt(path, line ?? 1),
     })
@@ -4507,7 +4512,7 @@ export function EditorView(props) {
           onClick: openInlineEdit,
         }, 'Quick Edit'))
     : null
-  // 编辑区容器：pathBar 和页签行现在都由焦点分组自己渲染，这里只放编辑正文与各种浮层。
+  // 编辑区容器：页签由焦点分组自己渲染；pathBar 仅计划预览会显示，这里放编辑正文与各种浮层。
 
   const editorArea = React.createElement('div', { className: 'edrv-editor-area' },
     dapBar,

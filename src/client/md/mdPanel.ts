@@ -4,7 +4,8 @@
  * 需求 4：.md 文件支持预览。渲染复用官方 UI 原语 MarkdownText（GFM + KaTeX，走 --dsw-*
  * 令牌自动跟随 DSH 主题与皮肤），不引入任何第三方 Markdown 依赖。
  *
- * 与既有图片 / PDF 面板的形态保持一致：工具条（meta + 切换按钮 + 刷新）+ 内容区。
+ * 与既有图片 / PDF 面板的形态保持一致：工具条（meta + 刷新）+ 内容区。
+ * 源码/预览切换的唯一入口在页签行右侧（EditorView），本工具条不再重复放「以源码打开」。
  * 本面板为**只读**视图（编辑仍在 Monaco 文本态完成），故不接收编辑回调、不参与脏标记。
  *
  * ⚠️ 兼容降级：旧版 DSH 的 primitives 可能没有 MarkdownText。此时渲染只读 <pre> 并给出
@@ -72,8 +73,6 @@ interface MarkdownPanelProps {
   text?: string
   /** 当前 Markdown 文件绝对路径（本地图片按所在目录解析；缺省则本地图片降级为 alt 文本）。 */
   sourcePath?: string
-  /** 切回源码编辑（工具条按钮）。 */
-  onToggleSource?: () => void
   /** 重新读取文件（工具条刷新按钮）。 */
   onReload?: () => void
   /** 打开 Markdown 内的本地文件链接（可空：不给则链接保持纯文本）。 */
@@ -89,7 +88,6 @@ interface MarkdownPanelProps {
 export function MarkdownPanel(props: MarkdownPanelProps) {
   const text = String(props?.text ?? '')
   const sourcePath = props?.sourcePath
-  const onToggleSource = props?.onToggleSource
   const onReload = props?.onReload
   const onOpenFile = props?.onOpenFile
   const chars = text.length
@@ -112,10 +110,6 @@ export function MarkdownPanel(props: MarkdownPanelProps) {
     React.createElement('div', { className: 'edrv-mdview-bar' },
       React.createElement('span', { className: 'edrv-mdview-meta' }, lines + ' 行 · ' + chars + ' 字符'),
       React.createElement('span', { style: { flex: 1 } }),
-      React.createElement('button', {
-        className: 'edrv-pill edrv-pill-ghost', title: '切回源码编辑',
-        onClick: () => onToggleSource?.(),
-      }, '以源码打开'),
       React.createElement('button', {
         className: 'edrv-pill edrv-pill-ghost', title: '重新读取文件',
         onClick: () => onReload?.(),

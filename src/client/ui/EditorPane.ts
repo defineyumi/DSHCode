@@ -22,6 +22,8 @@ export interface PaneProps {
   tabsRef?: React.Ref<HTMLDivElement>
   /** @public @author ddj 2026年10月20号 Read-only plan preview owns this pane body, so no disk tab paints as active. */
   suppressActive?: boolean
+  /** 页签同名时的附加目录标签（path → 目录；缺失/空串 = 不附加）。 */
+  pathDescriptions?: Record<string, string>
 }
 
 /** @public @author ddj 2026年10月14号 @param props Group callbacks and file view. @returns Accessible tab strip and drop target. */
@@ -50,6 +52,9 @@ export function EditorPane(props: PaneProps): React.ReactElement {
       title: tab.path + (tab.pinned ? '（已固定）' : ''), onPointerDown: press, onClick: select, onContextMenu: menu, onKeyDown: key,
     }, tab.pinned ? React.createElement('span', { className: 'edrv-tab-pin' }, '📌') : null,
     React.createElement('span', { className: 'edrv-group-tab-name' }, tab.path.split(/[\\/]/).pop()),
+    props.pathDescriptions?.[tab.path]
+      ? React.createElement('span', { className: 'edrv-tab-dir', title: tab.path }, props.pathDescriptions[tab.path])
+      : null,
     props.dirty[tab.path] ? React.createElement('span', { className: 'edrv-tab-star', title: '未保存修改' }, '*') : null,
     tab.pinned ? null : React.createElement('button', { className: 'edrv-tab-x', type: 'button', 'aria-label': '关闭 ' + tab.path, title: '关闭', onPointerDown: stop, onClick: close }, '×'))
   }
