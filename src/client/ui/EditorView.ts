@@ -3919,7 +3919,7 @@ export function EditorView(props) {
     const chrome = !floating && id === rowOwner
     // 计划预览占用的正文只会在焦点组里；承载页签行的组同时收起磁盘选中态，保证整屏只有计划页签一条下划线。
     const hideDiskActive = Boolean(planActive) && (chrome || focused)
-    return React.createElement(EditorPane, { key: id, group, focused, dirty: dirtyMap, suppressActive: hideDiskActive, tabsRef: chrome ? tabsHostRef : undefined, extras: chrome ? planTabExtras : undefined, tools: chrome ? rowTools : undefined, onSelect: selectGroup, onClose: closeTab, onMenu: paneMenu, onDrag: dragTab, consumeClick: consumeDrag },
+    return React.createElement(EditorPane, { key: id, group, focused, dirty: dirtyMap, suppressActive: hideDiskActive, tabsRef: chrome ? tabsHostRef : undefined, extras: chrome ? planTabExtras : undefined, onSelect: selectGroup, onClose: closeTab, onMenu: paneMenu, onDrag: dragTab, consumeClick: consumeDrag },
       focused ? React.createElement('div', { className: 'edrv-full-slot', ref: mountFull }) : React.createElement(React.Fragment, null,
         React.createElement(GroupPathbar, { path: group.active, onFocus: () => selectGroup(id) }),
         React.createElement(PassiveEditor, { key: JSON.stringify([scope, sessionId, group.active]), path: group.active, groupId: id, mount: passiveMount })))
@@ -3940,17 +3940,16 @@ export function EditorView(props) {
     }, React.createElement('span', { className: 'edrv-group-tab-name' }, plan.title),
     React.createElement('span', { className: 'edrv-tab-x', title: '关闭', onClick: (event) => closePlan(plan.address, event) }, '×')))
     : null
-  const openControl = openInput
-    ? React.createElement('input', { className: 'edrv-path-input', autoFocus: true, placeholder: '输入工作区相对/绝对路径，回车打开', value: pathDraft, onChange: (e) => setPathDraft(e.target.value), onKeyDown: (e) => { if (e.key === 'Enter') openPath(); if (e.key === 'Escape') setOpenInput(false) } })
-    : React.createElement('button', { className: 'edrv-tab-add', title: '打开文件（输入路径）', onClick: () => setOpenInput(true) }, '+')
-
   const activePlan = planTabs.find((plan) => plan.address === planActive)
+  // 真实键位（DSH 在 Web/Linux 下仅允许少数快捷键，此时 chordOf 为 null）：没有键位时不要写死假快捷键。
+  const quickOpenChord = chordOf('edrv.quickOpen')
+  const showCommandsChord = chordOf('edrv.showCommands')
   const pathBar = activePlan ? React.createElement('div', { className: 'edrv-pathbar', title: activePlan.address },
     React.createElement('span', { className: 'edrv-pb-name' }, activePlan.title),
     React.createElement('span', { className: 'edrv-pb-meta' }, '计划预览 · 只读 · 审批请使用对话中的官方控件'))
     : React.createElement('div', { className: 'edrv-pathbar', title: active || '' },
     React.createElement('span', { className: 'edrv-pb-name' }, active ? String(active).split(/[\\/]/).pop() : '未打开文件'),
-    React.createElement('span', { className: 'edrv-pb-full' }, active || '使用右上搜索框 (' + (chordOf('edrv.quickOpen') ?? 'Ctrl+P') + ') 打开文件'),
+    React.createElement('span', { className: 'edrv-pb-full' }, active || (quickOpenChord ? '按 ' + quickOpenChord + ' 快速打开文件' : '从左侧资源管理器打开文件')),
     // Markdown 预览/源码切换（需求 4）：仅 .md 文件出现；命令栏与 Ctrl+Shift+V 为同一动作
     (isMdActive ? React.createElement('button', {
       className: 'edrv-pill edrv-pill-ghost edrv-pb-mdbtn',
@@ -4016,30 +4015,9 @@ export function EditorView(props) {
     ? React.createElement('div', { className: 'edrv-statusbar' }, lspSeg, diskSeg, aiSeg)
     : null
 
-  // 导航历史按钮：目标条目名（tooltip 提示下一步会回到哪个文件）
-  const navBackTarget = navRef.current.peekBack()
-  const navForwardTarget = navRef.current.peekForward()
-  const navNameOf = (entry) => (entry && entry.path ? String(entry.path).split(/[\\/]/).pop() : '')
-  // 行尾固定工具列：位于焦点分组页签行的滚动区右侧，横滚页签时不跟着滚走。
-  const rowTools = React.createElement('div', { className: 'edrv-tabs-tools' },
-    openControl,
-    React.createElement('button', {
-      className: 'edrv-chip-btn',
-      title: '后退（' + (chordOf('edrv.navigateBack') ?? '未绑定') + '）' + (navBackTarget ? ' · ' + navNameOf(navBackTarget) : ''),
-      disabled: !navRef.current.canBack(),
-      'aria-label': '后退',
-      onClick: navBack,
-    }, '←'),
-    React.createElement('button', {
-      className: 'edrv-chip-btn',
-      title: '前进（' + (chordOf('edrv.navigateForward') ?? '未绑定') + '）' + (navForwardTarget ? ' · ' + navNameOf(navForwardTarget) : ''),
-      disabled: !navRef.current.canForward(),
-      'aria-label': '前进',
-      onClick: navForward,
-    }, '→'),
-    React.createElement('button', { className: 'edrv-chip-btn' + (sidebarOn ? ' edrv-chip-on' : ''), title: '切换面板区 (' + (chordOf('edrv.toggleSidebar') ?? 'Ctrl+B') + ')，图标列常显', onClick: () => setSidebarOn((v) => !v) }, '☰'),
-    React.createElement('button', { className: 'edrv-chip-btn', title: '刷新', onClick: reloadFile }, '⟳'),
-    React.createElement(QuickOpen, { sessionId, onOpen: (p) => openFile(p, false) }))
+  // 页签行不再挂常驻工具条（原先的 +/后退/前进/切换面板/刷新/快速打开一行与左侧栏重复）。
+  // 后退/前进/面板切换/快速打开仍保留各自的快捷键与命令入口；快速打开由 QuickOpen
+  // 自己监听命令并以浮动搜索框呈现，不再占用页签行。
 
   /**
    * 外部同步提示条（冲突 / 文件被删）：仅在提示对象就是当前活动文件时显示。
@@ -4131,7 +4109,7 @@ export function EditorView(props) {
   } else if (!active) {
     body = React.createElement('div', { className: 'edrv-empty' },
       React.createElement('div', null, '暂无打开的文件'),
-      React.createElement('div', { style: { fontSize: 12 } }, '使用右上搜索框 (' + (chordOf('edrv.quickOpen') ?? 'Ctrl+P') + ') 打开工作区文件；' + (chordOf('edrv.showCommands') ?? 'Ctrl+Shift+P') + ' 打开命令栏；agent 修改文件后顶部会出现差异角标'))
+      React.createElement('div', { style: { fontSize: 12 } }, (quickOpenChord ? '按 ' + quickOpenChord + ' 快速打开工作区文件' : '从左侧资源管理器打开工作区文件') + '；' + (showCommandsChord ? showCommandsChord + ' 打开命令栏；' : '') + 'agent 修改文件后顶部会出现差异角标'))
   } else if (content === null && loadError && isSessionMissingError(loadError)) {
     // 跨端会话缺失：终态提示而非加载失败卡死（会话仅在一端激活，本端 RPC 均被拒）
     body = React.createElement('div', { className: 'edrv-empty edrv-loading', 'aria-live': 'polite' },
@@ -4683,5 +4661,7 @@ export function EditorView(props) {
         onCancel: cancelReviewAll, onConfirm: confirmReviewAll,
       })
     : null
-  return React.createElement(React.Fragment, null, rootEl, reviewAllEl)
+  // 浮动快速打开：仅命中命令/快捷键时显示，平时不占页面空间（Web/Linux 下可能无默认键位）。
+  const quickOpenEl = React.createElement(QuickOpen, { sessionId, onOpen: (p) => openFile(p, false) })
+  return React.createElement(React.Fragment, null, rootEl, quickOpenEl, reviewAllEl)
 }

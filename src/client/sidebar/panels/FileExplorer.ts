@@ -81,7 +81,7 @@ function refreshIconEl() {
  */
 function newFileIconEl() {
   return React.createElement('svg', {
-    width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true, focusable: false,
+    width: 18, height: 18, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true, focusable: false,
   },
     React.createElement('path', { d: 'M4 1.75h4.9l3.35 3.35v9.15H4z', stroke: 'currentColor', strokeWidth: 1.2, strokeLinejoin: 'round' }),
     React.createElement('path', { d: 'M8.9 1.75v3.35h3.35', stroke: 'currentColor', strokeWidth: 1.2, strokeLinejoin: 'round' }),
@@ -94,7 +94,7 @@ function newFileIconEl() {
  */
 function newFolderIconEl() {
   return React.createElement('svg', {
-    width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true, focusable: false,
+    width: 18, height: 18, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true, focusable: false,
   },
     React.createElement('path', { d: 'M1.75 4.1h4.1l1.35 1.55h7.05v8.1H1.75z', stroke: 'currentColor', strokeWidth: 1.2, strokeLinejoin: 'round' }),
     React.createElement('path', { d: 'M10.2 7.1v4.2M8.1 9.2h4.2', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round' }))
@@ -559,14 +559,14 @@ export function FileExplorer(props) {
       React.createElement('span', { className: 'edrv-side-root', title: root || '' }, rootName),
       React.createElement('span', { style: { flex: 1 } }),
       React.createElement('button', {
-        className: 'edrv-side-btn',
+        className: 'edrv-side-btn edrv-side-btn-new',
         title: canCreate ? '新建文件 — ' + targetLabel : '新建文件（当前不可用）',
         'aria-label': '新建文件',
         disabled: !canCreate,
         onClick: () => createIn('file'),
       }, newFileIconEl()),
       React.createElement('button', {
-        className: 'edrv-side-btn',
+        className: 'edrv-side-btn edrv-side-btn-new',
         title: canCreate ? '新建文件夹 — ' + targetLabel : '新建文件夹（当前不可用）',
         'aria-label': '新建文件夹',
         disabled: !canCreate,

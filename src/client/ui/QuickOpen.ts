@@ -1,13 +1,14 @@
 // @ts-nocheck
 /**
- * dsh-vscode-mode client — QuickOpen：顶部搜索框（Ctrl+P 打开文件）。
- * 快捷键随配置（edrv.quickOpen），占位文案同步当前键位。
+ * dsh-vscode-mode client — QuickOpen：浮动搜索框（快捷键/命令打开文件，不再常驻页签行）。
+ * 键位随官方快捷键目录（edrv.quickOpen），未绑定时由命令入口触发；占位文案同步当前键位。
  * 候选浮窗支持鼠标点击与键盘导航（↑↓ 切换高亮、Enter 打开高亮项、Esc 关闭）；
  * 输入法组词中不消费按键（中文候选词确认优先）。
  * 迁移自原 src/client/index.ts 的 QuickOpen，语义不改。
  * 作者 ddj 2026-08-20 / 2026-08-26 / 2026年09月11号
  */
 import React from 'react'
+import { createPortal } from 'react-dom'
 import { rpc } from '../rpc.js'
 import { bindPanelCommand } from '../panelCommands.js'
 import { ariaOf, chordOf, useKeybindingsVersion } from '../keybindings.js'
@@ -32,6 +33,7 @@ export function QuickOpen(props) {
   const seq = React.useRef(0)
   const timer = React.useRef(null)
   useKeybindingsVersion() // 键位变化时刷新占位文案
+  const [visible, setVisible] = React.useState(false)
 
   const list = Array.isArray(results) ? results : []
   const showPop = open && Array.isArray(results) && q.trim().length >= 2
@@ -56,18 +58,19 @@ export function QuickOpen(props) {
 
   const pick = (p) => {
     onOpen(p)
-    setQ(''); setResults(null); setActive(0); setOpen(false)
+    setQ(''); setResults(null); setActive(0); setOpen(false); setVisible(false)
     inputRef.current?.blur?.()
   }
 
   React.useEffect(() => {
     const openBox = () => {
-      inputRef.current?.focus?.()
+      setVisible(true)
       setOpen(true)
     }
     // Esc 关闭（仅收起浮窗；历史 capture 行为保留，不参与命令派发、不吞键）
     const onEscape = (e) => {
       if (e.isComposing || e.keyCode === 229 || e.getModifierState?.('AltGraph') || e.key !== 'Escape') return
+      setVisible(false)
       setOpen(false)
       inputRef.current?.blur?.()
     }
@@ -79,6 +82,11 @@ export function QuickOpen(props) {
       offCommand()
     }
   }, [sessionId])
+
+  // 浮动框渲染后再聚焦（此前输入框未挂载，直接 focus 会丢失）。
+  React.useEffect(() => {
+    if (visible) inputRef.current?.focus?.()
+  }, [visible])
 
   // 高亮项滚入浮窗可视区（候选集或高亮变化时；nearest 避免整页跳动）
   React.useEffect(() => {
@@ -133,18 +141,27 @@ export function QuickOpen(props) {
     }
   }
 
-  return React.createElement('div', { className: 'edrv-search-wrap' },
-    React.createElement('input', {
-      ref: inputRef, className: 'edrv-search', placeholder: '搜索文件' + (chordOf('edrv.quickOpen') ? ' (' + chordOf('edrv.quickOpen') + ')' : ''),
-      'aria-keyshortcuts': ariaOf('edrv.quickOpen'),
-      value: q,
-      role: 'combobox',
-      'aria-expanded': showPop && list.length > 0,
-      'aria-controls': showPop && list.length ? listId + '-list' : undefined,
-      'aria-activedescendant': showPop && list.length ? listId + '-' + activeIdx : undefined,
-      onChange: (e) => onChange(e.target.value),
-      onFocus: () => { if (q.trim().length >= 2 && !results) setOpen(true) },
-      onKeyDown: onInputKey,
-    }),
-    pop)
+  if (!visible) return null
+  const box = React.createElement('div', { className: 'edrv-quickopen', onMouseDown: (e) => e.stopPropagation() },
+    React.createElement('div', { className: 'edrv-search-wrap' },
+      React.createElement('input', {
+        ref: inputRef, className: 'edrv-search', placeholder: '搜索文件' + (chordOf('edrv.quickOpen') ? ' (' + chordOf('edrv.quickOpen') + ')' : ''),
+        'aria-keyshortcuts': ariaOf('edrv.quickOpen'),
+        value: q,
+        role: 'combobox',
+        'aria-expanded': showPop && list.length > 0,
+        'aria-controls': showPop && list.length ? listId + '-list' : undefined,
+        'aria-activedescendant': showPop && list.length ? listId + '-' + activeIdx : undefined,
+        onChange: (e) => onChange(e.target.value),
+        onFocus: () => { if (q.trim().length >= 2 && !results) setOpen(true) },
+        onKeyDown: onInputKey,
+      }),
+      pop))
+  return createPortal(
+    React.createElement('div', { 'data-edrv-view': '1' },
+      React.createElement('div', {
+        className: 'edrv-quickopen-mask',
+        onMouseDown: () => { setVisible(false); setOpen(false) },
+      }, box)),
+    document.body)
 }
