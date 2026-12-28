@@ -15,6 +15,7 @@ import { IconFolderClose16, IconFolderOpen16, IconRefreshOutline16, fileIconEl }
 import { rpc } from '../../rpc.js'
 import { isSessionMissingError, sessionMissingDetail, sessionMissingTitle } from '../../sessionError.js'
 import { ContextMenu } from '../../ui/ContextMenu.js'
+import { WorkspaceFoldersDialog } from '../../ui/WorkspaceFoldersDialog.js'
 import { buildTreeMenu } from '../contextMenu.js'
 import { createTreeEntry } from '../menuItems.js'
 import { createTargetDir } from '../createTarget.js'
@@ -131,6 +132,7 @@ const ExplorerRow = React.memo(rowView)
 export function FileExplorer(props) {
   const ctx = props?.ctx
   const sessionId = ctx?.sessionId
+  const workspaceFolders = ctx?.workspaceFolders
   // 状态作用域：展开树/条目缓存按工作区隔离（同工作区切对话恢复同一份），无 cwd 回退会话
   const scope = ctx?.scope ?? workspaceScopeOf(null, sessionId)
   const scopeRef = React.useRef(scope)
@@ -145,6 +147,7 @@ export function FileExplorer(props) {
   const [errors, setErrors] = React.useState({}) // rel → 错误文案（仅无任何数据时展示）
   const [menu, setMenu] = React.useState(null) // 右键菜单 { x, y, target }
   const [selected, setSelected] = React.useState(null) // 标题栏新建按钮的落点（最近选中/右键的树条目）
+  const [foldersOpen, setFoldersOpen] = React.useState(false) // 工作区文件夹管理弹窗
   // 各状态 ref 镜像：定时器/监听用最新闭包
   const tokensRef = React.useRef({})
   const expandedRef = React.useRef({})
@@ -348,6 +351,7 @@ export function FileExplorer(props) {
     setErrors({})
     setMenu(null)
     setSelected(null)
+    setFoldersOpen(false)
     setRoot(null)
     // 恢复上次展开状态（对齐 VSCode：持久化展开路径，条目缓存即时渲染、后台刷新）
     const cached = scope ? explorerLoad(scope) : null
@@ -520,14 +524,25 @@ export function FileExplorer(props) {
   React.useEffect(closeLostMenu, [menu, menuValid])
   // 当前右键目标的可视菜单项（构建时过滤/排序，registry 变化下次打开生效）。
   const menuEntries = menuValid
-    ? buildTreeMenu(ctx?.fileMenuItems, menu.target, ctx).map((item) => ({
-        id: item.id,
-        label: item.label,
-        danger: item.danger,
-        disabled: item.disabled,
-        separator: item.separator,
-        onClick: () => item.run(menu.target, ctx),
-      }))
+    ? [
+        ...buildTreeMenu(ctx?.fileMenuItems, menu.target, ctx).map((item) => ({
+          id: item.id,
+          label: item.label,
+          danger: item.danger,
+          disabled: item.disabled,
+          separator: item.separator,
+          onClick: () => item.run(menu.target, ctx),
+        })),
+        // 根目录/空白处的附加入口：管理工作区文件夹（添加/移除）。
+        ...(workspaceFolders && menu.target.path === '' && menu.target.type === 'directory'
+          ? [{
+              id: 'edrv-workspace-folders',
+              label: '工作区文件夹…',
+              separator: true,
+              onClick: () => { setMenu(null); setFoldersOpen(true) },
+            }]
+          : []),
+      ]
     : []
 
   // 标题栏新建文件/新建文件夹：落点 = 选中目录（选中文件时取其父目录；未选择为根目录）
@@ -556,7 +571,17 @@ export function FileExplorer(props) {
   return React.createElement('div', { className: 'edrv-side-panel', onContextMenu: onPanelContext },
     React.createElement('div', { className: 'edrv-side-head' },
       React.createElement('span', { className: 'edrv-side-title' }, '资源管理器'),
-      React.createElement('span', { className: 'edrv-side-root', title: root || '' }, rootName),
+      (workspaceFolders
+        ? React.createElement('button', {
+            type: 'button',
+            className: 'edrv-side-root edrv-side-root-btn',
+            title: '管理工作区文件夹（添加 / 移除）' + (root ? ' — ' + root : ''),
+            'aria-haspopup': 'dialog',
+            onClick: () => setFoldersOpen(true),
+          },
+            React.createElement('span', { className: 'edrv-side-root-name' }, rootName || '工作区'),
+            React.createElement('span', { className: 'edrv-side-root-caret', 'aria-hidden': true }, '▾'))
+        : React.createElement('span', { className: 'edrv-side-root', title: root || '' }, rootName)),
       React.createElement('span', { style: { flex: 1 } }),
       React.createElement('button', {
         className: 'edrv-side-btn edrv-side-btn-new',
@@ -585,5 +610,13 @@ export function FileExplorer(props) {
 
     (menu && menuEntries.length
       ? React.createElement(ContextMenu, { x: menu.x, y: menu.y, entries: menuEntries, onClose: () => setMenu(null) })
+      : null),
+    (foldersOpen && workspaceFolders
+      ? React.createElement(WorkspaceFoldersDialog, {
+          bridge: workspaceFolders,
+          sessionId,
+          cwd: ctx?.cwd ?? null,
+          onClose: () => setFoldersOpen(false),
+        })
       : null))
 }

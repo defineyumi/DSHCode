@@ -46,5 +46,6 @@ export function SideEditorTab(props) {
     fileMenuItems: props?.fileMenuItems,
     fileOpeners: props?.fileOpeners,
     sessions: props?.sessions,
+    workspaceFolders: props?.workspaceFolders,
   })
 }

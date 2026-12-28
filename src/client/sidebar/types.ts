@@ -6,6 +6,7 @@
 import type { OutlineSourceRegistry } from '../outline/types.js'
 import type { AddToConversation } from '../addToConversation.js'
 import type { TreeMenuRegistry } from './contextMenu.js'
+import type { WorkspaceFoldersBridge } from '../workspaceFolders.js'
 
 /** 面板可用的共享上下文（由 SidebarView 从 EditorView 注入，面板不直碰其内部）。 */
 export interface SidebarCtx {
@@ -42,6 +43,8 @@ export interface SidebarCtx {
   openWith?: (path: string) => void
   /** 「在文件夹中查找…」：限定目录并跳到搜索面板（缺省时该项隐藏）。 */
   searchInFolder?: (dir: string) => void
+  /** 工作区文件夹管理桥（DSH 官方 workspaces 服务可用时注入；缺省时无管理入口）。 */
+  workspaceFolders?: WorkspaceFoldersBridge
 }
 
 /** 单个侧边栏面板定义。 */

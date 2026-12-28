@@ -68,6 +68,7 @@ import { disposeAiInline } from './ai/inlineProvider.js'
 import { readSessionScope, subscribeScope } from './sessionScope.js'
 import { installPlanBridge } from './planBridge.js'
 import { installPageReload } from './pageReload.js'
+import { createWorkspaceFoldersBridge, pickerBackendKindOf } from './workspaceFolders.js'
 import { installOfficialChangesRedirect } from './changesReviewRedirect.js'
 import { flushPageState, flushUiState, hydrateUiState, installUiStatePersist, onUiStateReady, reportUiStateEvent, uiStateSettled } from './state/uiStatePersist.js'
 import { workspaceScopeOf } from './state/scopeStore.js'
@@ -222,6 +223,18 @@ export async function apply(ctx: any): Promise<void> {
   const registry: FileOpenerRegistry = createFileOpenerRegistry()
   const workspaces = ctx.get('workspaces')
   const sessions = ctx.get('sessions')
+  // 工作区文件夹管理：需要 DSH 0.4+ 的 workspace controller 客户端服务（list/environments/updateEnvironment）
+  // 与 uiWorkspace 的目录选择器。能力缺失（旧版 DSH 或测试环境）时返回 undefined，资源管理器不显示入口。
+  // 选择器回调延迟解析 uiWorkspace：它可能晚于本插件 apply 就绪，且不放进 inject 以免旧版停等。
+  const workspaceFolders = createWorkspaceFoldersBridge(
+    workspaces,
+    async () => {
+      const ui = ctx.get('uiWorkspace') as { pickDirectory?: () => Promise<string | null> } | undefined
+      if (!ui || typeof ui.pickDirectory !== 'function') throw new Error('目录选择器不可用')
+      return ui.pickDirectory()
+    },
+    pickerBackendKindOf((globalThis as unknown as Record<string, unknown>).__DSH_DIRECTORY_PICKER_BACKEND__),
+  )
   ctx.effect(() => installPlanBridge(ctx, schedule), 'vscode-mode: plan integration')
 
   // Monaco 加载时机：不再 DSH 启动即预热，改为进入会话界面（当前会话出现）后再后台加载，
@@ -365,7 +378,7 @@ export async function apply(ctx: any): Promise<void> {
     return sidebar ? registry.register(sidebar) : undefined
   }, 'vscode-mode: sidebar file opener')
   // 官方侧边栏正文组件装配（页类型正文；兼作 file 认领转发失败时的兜底正文）
-  const officialRenderTab = (props: Record<string, unknown>) => React.createElement(OfficialSideTab, Object.assign({}, props, { schedule, addToConversation, sidebarPanels, outlineSources, fileMenuItems, fileOpeners: registry, sessions, readSessionScope: () => readSessionScope(ctx) }))
+  const officialRenderTab = (props: Record<string, unknown>) => React.createElement(OfficialSideTab, Object.assign({}, props, { schedule, addToConversation, sidebarPanels, outlineSources, fileMenuItems, fileOpeners: registry, sessions, workspaceFolders, readSessionScope: () => readSessionScope(ctx) }))
   /** 官方 file 地址认领同步：自动/VSCodeMode 档认领（转发进单一编辑器页签），其余交官方查看器。 */
   const syncFileClaim = (): void => {
     const official = officialService
@@ -560,7 +573,7 @@ export async function apply(ctx: any): Promise<void> {
       order: 5,
       label: () => t('slot.fileEditor'),
       inject: (sessionId: string) => ({ sessionId }),
-    }, (props: unknown) => React.createElement(EditorView, Object.assign({}, props, { layout: 'tab', sideHint: SIDEBAR_INSTALL_CMD, schedule, addToConversation, sidebarPanels, outlineSources, fileMenuItems, fileOpeners: registry, sessions })))
+    }, (props: unknown) => React.createElement(EditorView, Object.assign({}, props, { layout: 'tab', sideHint: SIDEBAR_INSTALL_CMD, schedule, addToConversation, sidebarPanels, outlineSources, fileMenuItems, fileOpeners: registry, sessions, workspaceFolders })))
   }
 
   // 侧边栏三形态互斥切换：官方（DSH 0.1.5+）> better-sidebar（归档，仅旧版回退）> 中央页签。
@@ -648,7 +661,7 @@ export async function apply(ctx: any): Promise<void> {
       if (legacyDisposer !== null) { legacyDisposer(); legacyDisposer = null }
       sideDisposer = ctx.effect(() => installSideEditor({
         service: sideService as NonNullable<typeof sideService>,
-        renderTab: (props: Record<string, unknown>) => React.createElement(SideEditorTab, Object.assign({}, props, { schedule, addToConversation, sidebarPanels, outlineSources, fileMenuItems, fileOpeners: registry, sessions })),
+        renderTab: (props: Record<string, unknown>) => React.createElement(SideEditorTab, Object.assign({}, props, { schedule, addToConversation, sidebarPanels, outlineSources, fileMenuItems, fileOpeners: registry, sessions, workspaceFolders })),
         activeSession: () => {
           const scope = readSessionScope(ctx)
           if (!scope.sessionId) return undefined
