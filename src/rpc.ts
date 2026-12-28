@@ -19,8 +19,8 @@ import {
   resolveTarget,
   saveBucket,
 } from './store.js'
-import { cp, mkdir, readFile, rename, rm, stat, writeFile, readdir } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { cp, mkdir, readFile, realpath, rename, rm, stat, writeFile, readdir } from 'node:fs/promises'
+import { basename, dirname, join, relative as relativePath } from 'node:path'
 import { archiveEntryFor, markDecision, recordResolved, reconstructOriginal } from './model.js'
 import { clearRevertState, listArchives, pageArchives, readArchives, revertState, setRevertState, startReverts } from './archiveDb.js'
 import { hasOfficial } from './reviewDb.js'
@@ -37,9 +37,11 @@ import { isSnippetFilePath, snippetsEntries, snippetsList, snippetsRead, snippet
 import { normalizeFileOpenTool, FILE_OPEN_DEFAULT, FILE_OPEN_SETTINGS_NS, sectionOf, updateSection } from './fileOpenSettings.js'
 import { buildReport } from './compat.js'
 import { findProfileDir, readDevForm, setDevForm } from './devForm.js'
-import { normalizeRel } from './tree.js'
-import { baseNameOf, checkNewName, checkRenameName, isSubPath, joinRelPath, parentRelOf } from './shared/fsNames.js'
+import { normalizeRel, toAbsoluteTreeEntries } from './tree.js'
+import { baseNameOf, checkNewName, checkRenameName, isAbsoluteFsPath, isSubPath, joinRelPath, normalizeAbsolutePath, parentRelOf } from './shared/fsNames.js'
 import { invalidateIndex, listDirCached } from './treeIndex.js'
+import { DirListError, listDirCheap } from './treeRead.js'
+import { isWithinWritableRoots, isWorkspaceDirectoryRoot, workspaceDirectories } from './workspaceAccess.js'
 import { findRemoteWs, remoteDisplayOf, type RemoteWs } from './remoteWorkspace.js'
 import { revealInExplorer } from './reveal.js'
 import { dshHome, debugLogFile, pluginLogRoot, uiGlobalsFile, uiStateFile } from './paths.js'
@@ -459,25 +461,95 @@ async function latestPatchBackup(patchPath: string): Promise<string | undefined>
 
 // --region 文件操作（edrv.fs.*：资源管理器右键的新建/重命名/删除/复制/移动）
 
+/** 路径输入解析结果：绝对路径保持绝对形态，相对路径归一化为工作区相对形态。 */
+interface FsPathInput {
+  text: string
+  absolute: boolean
+}
+
 /**
- * 文件操作目标解析：工作区相对路径 → 绝对路径，并做工作区边界检查。
- * edrv.fs.* 各方法共用（对齐 edrv.saveBinary 的 contains 护栏口径）。
+ * 解析文件操作/列目录输入：绝对路径做平台无关归一化，相对路径走 normalizeRel。
+ * @param input 原始路径（来自 RPC 或内部拼接）
+ * @returns 归一化结果；非法（含 NUL、`..`、超长段）返回 null
+ */
+function parseFsPathInput(input: unknown): FsPathInput | null {
+  const raw = String(input ?? '').trim()
+  if (raw.includes('\0')) return null
+  if (isAbsoluteFsPath(raw)) {
+    const abs = normalizeAbsolutePath(raw)
+    return abs === null ? null : { text: abs, absolute: true }
+  }
+  const rel = normalizeRel(raw)
+  return rel === null ? null : { text: rel, absolute: false }
+}
+
+/**
+ * 是否文件系统根（/、盘符根、UNC 共享根）：禁止重命名/删除/移动。
+ * @param path 归一化路径
+ * @returns 是否根
+ */
+function isFsRootPath(path: string): boolean {
+  return path === '/' || /^[A-Za-z]:\/$/.test(path) || /^\/\/[^/]+\/[^/]+$/.test(path)
+}
+
+/**
+ * 文件操作目标解析：相对路径按会话 cwd、绝对路径原样解析，并做可写根边界检查。
+ * 可写根 = 会话 sandbox policy 的根 + 附加可写根 + 当前 DSH 工作区目录（多根文件树）。
  * @author ddj 2026年09月22号
  * @param ctx DSH 上下文
  * @param session 当前会话
- * @param rel 工作区相对路径
- * @returns 绝对路径；缺 fs/越界/解析失败返回错误文案
+ * @param input 路径（绝对或会话相对）
+ * @returns 绝对路径与解析目标；缺 fs/越界/解析失败返回错误文案
  */
-async function fsOpsTarget(ctx: Ctx, session: Session, rel: string): Promise<{ abs: string } | { err: string }> {
+async function fsOpsTarget(ctx: Ctx, session: Session, input: string): Promise<{ abs: string; target: unknown; fs: any } | { err: string }> {
   const fs = ctx.get('fs')
   if (!fs) return { err: '缺少 fs' }
+  const parsed = parseFsPathInput(input)
+  if (!parsed) return { err: '路径不合法' }
   try {
-    const target = await resolveTarget(ctx, session, rel)
-    const rootTarget = await fs.resolve(policyOf(ctx, session)?.workspaceRoot ?? '.', {})
-    if (!fs.contains(rootTarget, target)) return { err: '拒绝操作：目标不在会话工作区内' }
-    return { abs: fs.processPath(target) }
+    const target = await resolveTarget(ctx, session, parsed.text)
+    if (!(await isWithinWritableRoots(ctx, session, target, fs))) {
+      return { err: '拒绝操作：目标不在会话工作区内或工作区文件夹内' }
+    }
+    return { abs: fs.processPath(target), target, fs }
   } catch (error) {
     return { err: '路径解析失败：' + String(error) }
+  }
+}
+
+/**
+ * GUI 写入用的 sandbox policy：workspace-write 下把当前工作区目录并入附加可写根。
+ *
+ * DSH 官方在下一轮开始时才把工作区目录注册为附加可写根；资源管理器刚加完文件夹
+ * 就要保存文件时，本轮仍应允许写入这些用户显式配置的目录。read-only 保持原策略
+ * （不绕过只读）；danger-full-access 本来无文件边界。
+ * @param ctx DSH 上下文
+ * @param session 会话
+ * @returns 供 fs.writeText 使用的策略（无法取得时原样返回）
+ */
+async function guiWritePolicy(ctx: Ctx, session: Session): Promise<any> {
+  const policy = policyOf(ctx, session)
+  if (!policy || policy.mode !== 'workspace-write') return policy
+  const extra = workspaceDirectories(ctx, session)
+  if (!extra.length) return policy
+  // 沙箱要求附加可写根是实际存在的物理目录（符号链接/缺失目录会使整份策略无效），
+  // 与官方 dsh-session-environment 的过滤规则保持一致。
+  const usable = []
+  for (const dir of extra) {
+    try {
+      const physical = await realpath(dir)
+      const info = await stat(physical)
+      if (!info.isDirectory()) continue
+      if (relativePath(dir, physical) !== '') continue
+      usable.push(dir)
+    } catch {
+      // 无法访问的文件夹跳过；其余工作区目录仍可写入。
+    }
+  }
+  if (!usable.length) return policy
+  return {
+    ...policy,
+    additionalWritableRoots: Array.from(new Set([...(policy.additionalWritableRoots ?? []), ...usable])),
   }
 }
 
@@ -498,7 +570,7 @@ function fsErrCode(error: unknown): string {
  * @author ddj 2026年09月22号
  * @param ctx DSH 上下文
  * @param sc requireSession 成功结果（session + cwd）
- * @param args 请求载荷（from / toDir 均为工作区相对路径）
+ * @param args 请求载荷（from / toDir 可为绝对路径或会话相对路径）
  * @param mode copy = 复制；move = 移动
  * @returns 成功返回 from/to 相对路径；失败返回错误文案
  */
@@ -508,12 +580,18 @@ async function fsTransfer(
   args: { from: string; toDir: string },
   mode: 'copy' | 'move',
 ): Promise<{ from: string; to: string } | { err: string }> {
-  const fromRel = normalizeRel(args.from)
-  const toDirRel = normalizeRel(args.toDir)
-  if (fromRel === null || fromRel === '' || toDirRel === null) return { err: '路径不合法' }
+  const fromInput = parseFsPathInput(args.from)
+  const toDirInput = parseFsPathInput(args.toDir)
+  if (!fromInput || !toDirInput) return { err: '路径不合法' }
+  const fromRel = fromInput.text
+  const toDirRel = toDirInput.text
+  if (fromRel === '') return { err: '路径不合法' }
   if (isSubPath(fromRel, toDirRel)) return { err: '不能以自身或其子目录为目标' }
   const src = await fsOpsTarget(ctx, sc.session, fromRel)
   if ('err' in src) return src
+  if (isFsRootPath(src.abs) || await isWorkspaceDirectoryRoot(ctx, sc.session, src.target, src.fs)) {
+    return { err: '不能复制或移动工作区文件夹根目录' }
+  }
   const dir = await fsOpsTarget(ctx, sc.session, toDirRel)
   if ('err' in dir) return dir
   const dirInfo = await stat(dir.abs).catch(() => null)
@@ -851,7 +929,7 @@ export function buildHandlers(
         // 避免用陈旧缓冲静默覆盖外部改动；客户端未带 rev（旧版/无版本后端）时行为不变。
         const rev = typeof args.rev === 'string' && args.rev ? args.rev : null
         const intent = rev ? { kind: 'replaceIfVersion', version: rev } : undefined
-        const outcome = await fs.writeText(target, args.content, intent, void 0, policyOf(ctx, sc.session))
+        const outcome = await fs.writeText(target, args.content, intent, void 0, await guiWritePolicy(ctx, sc.session))
         await afterManualSave(ctx, registry, sc, args.path)
         return { ok: true, rev: outcome?.version ? String(outcome.version) : rev ?? undefined }
       } catch (error) {
@@ -875,8 +953,9 @@ export function buildHandlers(
         // fs 服务仅提供文本写（writeText/editText），二进制回写经 node:fs 直写解析后的
         // 真实路径；以工作区边界 + 大小上限 + 用户显式保存动作三重约束兜底（对齐
         // revert.ts deleteCreated 的 contains 用法）。
-        const rootTarget = await fs.resolve(policyOf(ctx, sc.session)?.workspaceRoot ?? '.', {})
-        if (!fs.contains(rootTarget, target)) return { ok: false, error: '拒绝保存：目标不在会话工作区内' }
+        if (!(await isWithinWritableRoots(ctx, sc.session, target, fs))) {
+          return { ok: false, error: '拒绝保存：目标不在会话工作区内或工作区文件夹内' }
+        }
         const bytes = Buffer.from(args.content, 'base64')
         if (bytes.byteLength === 0) return { ok: false, error: '内容为空，拒绝写回' }
         if (bytes.byteLength > BINARY_READ_CAP) return { ok: false, error: '内容过大（>32MB），拒绝写回' }
@@ -1056,8 +1135,26 @@ export function buildHandlers(
       // 走快路径（resolve + listDirCheap + putIndex）；同路径在途请求去重复用。
       const sc = await requireSession(ctx, args.sessionId)
       if ('err' in sc) return { ok: false, error: sc.err }
-      const rel = normalizeRel(args.path)
-      if (rel === null) return { ok: false, error: '路径不合法' }
+      const input = parseFsPathInput(args.path)
+      if (!input) return { ok: false, error: '路径不合法' }
+      if (input.absolute) {
+        // 多根工作区：工作区文件夹可能不在会话 cwd 下，直接实列并返回绝对条目路径。
+        const fs = ctx.get('fs')
+        if (!fs) return { ok: false, error: '缺少 fs' }
+        try {
+          const target = await fs.resolve(input.text, { cwd: sc.cwd })
+          if (!(await isWithinWritableRoots(ctx, sc.session, target, fs))) {
+            return { ok: false, error: '拒绝读取：目标不在会话工作区或工作区文件夹内' }
+          }
+          const key = typeof target === 'string' ? target : (target as { targetKey?: unknown } | null)?.targetKey
+          if (typeof key !== 'string') return { ok: false, error: '缺少 fs' }
+          const children = await listDirCheap(key)
+          return { ok: true, root: input.text, path: input.text, entries: toAbsoluteTreeEntries(input.text, children) }
+        } catch (error) {
+          return { ok: false, error: error instanceof DirListError ? error.message : '读取目录失败：' + String(error) }
+        }
+      }
+      const rel = input.text
       const res = await listDirCached(ctx, sc.cwd, rel, args.force === true)
       if ('error' in res) return { ok: false, error: res.error }
       return { ok: true, root: res.root, path: rel, entries: res.entries }
@@ -1089,9 +1186,9 @@ export function buildHandlers(
       const fs = ctx.get('fs')
       if (!fs) return { ok: false, error: '缺少 fs' }
       try {
-        const rel = normalizeRel(args.path)
-        if (rel === null) return { ok: false, error: '路径不合法' }
-        const target = await fs.resolve(rel || '.', { cwd: sc.cwd })
+        const input = parseFsPathInput(args.path)
+        if (!input) return { ok: false, error: '路径不合法' }
+        const target = await fs.resolve(input.text || '.', { cwd: sc.cwd })
         const info = await fs.stat(target)
         if (!info) return { ok: false, error: '路径不存在' }
         const abs = fs.processPath(target)
@@ -1107,9 +1204,15 @@ export function buildHandlers(
       // 名称可含 a/b.c 嵌套段（父目录按需创建）；名称校验与客户端弹窗共用 shared/fsNames。
       const sc = await requireSession(ctx, args.sessionId)
       if ('err' in sc) return { ok: false, error: sc.err }
-      const bad = checkNewName(args.path)
-      if (bad) return { ok: false, error: bad }
-      const r = await fsOpsTarget(ctx, sc.session, args.path)
+      const input = parseFsPathInput(args.path)
+      if (!input) return { ok: false, error: '路径不合法' }
+      if (input.absolute) {
+        if (isFsRootPath(input.text)) return { ok: false, error: '路径不合法' }
+      } else {
+        const bad = checkNewName(input.text)
+        if (bad) return { ok: false, error: bad }
+      }
+      const r = await fsOpsTarget(ctx, sc.session, input.text)
       if ('err' in r) return { ok: false, error: r.err }
       try {
         await mkdir(dirname(r.abs), { recursive: true })
@@ -1118,16 +1221,22 @@ export function buildHandlers(
         const code = fsErrCode(error)
         return { ok: false, error: code === 'EEXIST' ? '已存在同名文件或目录' : '新建文件失败：' + String(error) }
       }
-      invalidateIndex(ctx, sc.cwd, args.path)
-      return { ok: true, path: args.path }
+      invalidateIndex(ctx, sc.cwd, input.text)
+      return { ok: true, path: input.text }
     },
     'edrv.fsCreateDir': async (args) => {
       // 新建文件夹（资源管理器右键「新建文件夹」）：名称可含嵌套段（父目录按需创建），已存在拒绝。
       const sc = await requireSession(ctx, args.sessionId)
       if ('err' in sc) return { ok: false, error: sc.err }
-      const bad = checkNewName(args.path)
-      if (bad) return { ok: false, error: bad }
-      const r = await fsOpsTarget(ctx, sc.session, args.path)
+      const input = parseFsPathInput(args.path)
+      if (!input) return { ok: false, error: '路径不合法' }
+      if (input.absolute) {
+        if (isFsRootPath(input.text)) return { ok: false, error: '路径不合法' }
+      } else {
+        const bad = checkNewName(input.text)
+        if (bad) return { ok: false, error: bad }
+      }
+      const r = await fsOpsTarget(ctx, sc.session, input.text)
       if ('err' in r) return { ok: false, error: r.err }
       try {
         await mkdir(dirname(r.abs), { recursive: true })
@@ -1136,8 +1245,8 @@ export function buildHandlers(
         const code = fsErrCode(error)
         return { ok: false, error: code === 'EEXIST' ? '已存在同名文件或目录' : '新建文件夹失败：' + String(error) }
       }
-      invalidateIndex(ctx, sc.cwd, args.path)
-      return { ok: true, path: args.path }
+      invalidateIndex(ctx, sc.cwd, input.text)
+      return { ok: true, path: input.text }
     },
     'edrv.fsRename': async (args) => {
       // 重命名（仅名称段、同父目录内）：目标已存在拒绝；名称未变化按幂等成功返回。
@@ -1145,12 +1254,16 @@ export function buildHandlers(
       if ('err' in sc) return { ok: false, error: sc.err }
       const bad = checkRenameName(args.newName)
       if (bad) return { ok: false, error: bad }
-      const fromRel = normalizeRel(args.path)
-      if (fromRel === null || fromRel === '') return { ok: false, error: '路径不合法' }
+      const input = parseFsPathInput(args.path)
+      if (!input || input.text === '') return { ok: false, error: '路径不合法' }
+      const fromRel = input.text
       const toRel = joinRelPath(parentRelOf(fromRel), args.newName)
       if (toRel === fromRel) return { ok: true, from: fromRel, to: fromRel }
       const src = await fsOpsTarget(ctx, sc.session, fromRel)
       if ('err' in src) return { ok: false, error: src.err }
+      if (isFsRootPath(src.abs) || await isWorkspaceDirectoryRoot(ctx, sc.session, src.target, src.fs)) {
+        return { ok: false, error: '不能重命名工作区文件夹根目录' }
+      }
       const dst = await fsOpsTarget(ctx, sc.session, toRel)
       if ('err' in dst) return { ok: false, error: dst.err }
       if (!(await stat(src.abs).catch(() => null))) return { ok: false, error: '源不存在' }
@@ -1169,10 +1282,14 @@ export function buildHandlers(
       // 删除（文件/文件夹递归；「删除/永久删除」共用）：根拒绝；破坏性由客户端确认框把关。
       const sc = await requireSession(ctx, args.sessionId)
       if ('err' in sc) return { ok: false, error: sc.err }
-      const rel = normalizeRel(args.path)
-      if (rel === null || rel === '') return { ok: false, error: '路径不合法' }
+      const input = parseFsPathInput(args.path)
+      if (!input || input.text === '') return { ok: false, error: '路径不合法' }
+      const rel = input.text
       const r = await fsOpsTarget(ctx, sc.session, rel)
       if ('err' in r) return { ok: false, error: r.err }
+      if (isFsRootPath(r.abs) || await isWorkspaceDirectoryRoot(ctx, sc.session, r.target, r.fs)) {
+        return { ok: false, error: '不能删除工作区文件夹根目录' }
+      }
       try {
         await rm(r.abs, { recursive: true })
       } catch (error) {

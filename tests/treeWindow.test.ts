@@ -34,6 +34,9 @@ import { FileExplorer } from '../src/client/sidebar/panels/FileExplorer.js'
 import { rpc } from '../src/client/rpc.js'
 import { explorerLoad, explorerSave } from '../src/client/state/explorerCache.js'
 
+/** 测试工作区根（会话 cwd 与唯一工作区根）。 */
+const ROOT = '/workspace'
+
 /** @private @author ddj 2026年10月22号 @param factory Memo calculation. @param deps Dependencies. @returns Stable memo value. */
 function memoSlot(factory: any, deps: any[]) {
   const index = harness.cursor++
@@ -51,6 +54,10 @@ function queueEffect(effect: any, deps: any[] | undefined, queue: any[]) {
 /** @private @author ddj 2026年10月22号 @param count Number of files. @returns Ordered host entries. */
 function files(count: number): TreeEntry[] {
   return Array.from({ length: count }, (_, index) => ({ name: `f${index}.ts`, path: `f${index}.ts`, type: 'file' }))
+}
+/** @private @param count Number of files. @param dir Directory absolute path. @returns Absolute host entries. */
+function treeFiles(count: number, dir = ROOT): TreeEntry[] {
+  return Array.from({ length: count }, (_, index) => ({ name: `f${index}.ts`, path: `${dir}/f${index}.ts`, type: 'file' }))
 }
 /** @private @author ddj 2026年10月22号 @param node Element tree. @returns All real render descriptors. */
 function nodes(node: any): any[] {
@@ -71,7 +78,7 @@ function mounted(output: any) { return nodes(output).filter((node) => typeof nod
 /** @private @author ddj 2026年10月22号 @returns Viewport and usable sidebar context. */
 function fixture() {
   return { host: { clientHeight: 240, scrollTop: 0, querySelector: vi.fn(() => null) },
-    ctx: { scope: 'one', sessionId: 'one', activePath: null, openFile: vi.fn(), pendingByPath: { 'f9999.ts': 2 } } as any }
+    ctx: { scope: 'one', sessionId: 'one', cwd: ROOT, activePath: null, openFile: vi.fn(), pendingByPath: { 'f9999.ts': 2 } } as any }
 }
 /** @private @author ddj 2026年10月22号 @param path Manual reveal target. */
 function reveal(path: string) {
@@ -80,7 +87,7 @@ function reveal(path: string) {
 }
 beforeEach(() => {
   harness.slots = []; harness.effects = []; harness.layout = []; harness.passive = []; harness.frames = []
-  harness.entries = { '': files(10000) }; harness.observers = []
+  harness.entries = { [ROOT]: treeFiles(10000) }; harness.observers = []
   vi.mocked(rpc).mockReset().mockImplementation(() => new Promise(() => {}))
   vi.mocked(explorerLoad).mockReset().mockReturnValue(null)
   vi.mocked(explorerSave).mockClear()
@@ -113,9 +120,9 @@ async function settleTree(ctx: any, host: any) {
 
 describe('missing directory recovery', () => {
   it.each(['目录不存在', '目录不存在：gone'])('removes restored missing expansion and persists it: %s', async (message) => {
-    vi.mocked(explorerLoad).mockReturnValue({ root: '/workspace', expanded: ['gone', 'keep'] })
+    vi.mocked(explorerLoad).mockReturnValue({ root: ROOT, expanded: [ROOT + '/gone', ROOT + '/keep'] })
     vi.mocked(rpc).mockImplementation(async (_method, args) => {
-      if (args.path === 'gone') return { ok: false, error: message }
+      if (args.path === ROOT + '/gone') return { ok: false, error: message }
       return { ok: true, entries: [] }
     })
     const { ctx, host } = fixture()
@@ -123,10 +130,10 @@ describe('missing directory recovery', () => {
     const output = await settleTree(ctx, host)
     expect(dirError(output)).toBe('')
     await vi.advanceTimersByTimeAsync(300)
-    expect(explorerSave).toHaveBeenLastCalledWith('one', { root: '/workspace', expanded: ['keep'] })
+    expect(explorerSave).toHaveBeenLastCalledWith('one', { root: ROOT, expanded: [ROOT + '/keep'] })
     vi.mocked(rpc).mockClear()
     await vi.advanceTimersByTimeAsync(10000)
-    expect(vi.mocked(rpc).mock.calls.some(([, args]) => args.path === 'gone')).toBe(false)
+    expect(vi.mocked(rpc).mock.calls.some(([, args]) => args.path === ROOT + '/gone')).toBe(false)
   })
   it('keeps a missing root visible rather than silently collapsing it', async () => {
     harness.entries = {}
@@ -136,43 +143,43 @@ describe('missing directory recovery', () => {
     expect(dirError(await settleTree(ctx, host))).toBe('目录不存在')
   })
   it.each(['权限不足', '不是目录', '读取目录失败'])('shows non-root errors inline instead of replacing the tree banner: %s', async (message) => {
-    vi.mocked(explorerLoad).mockReturnValue({ root: '/workspace', expanded: ['locked'] })
-    vi.mocked(rpc).mockImplementation(async (_method, args) => args.path === 'locked'
+    vi.mocked(explorerLoad).mockReturnValue({ root: ROOT, expanded: [ROOT + '/locked'] })
+    vi.mocked(rpc).mockImplementation(async (_method, args) => args.path === ROOT + '/locked'
       ? { ok: false, error: message }
-      : { ok: true, entries: [{ name: 'locked', path: 'locked', type: 'directory' }] })
+      : { ok: true, entries: [{ name: 'locked', path: ROOT + '/locked', type: 'directory' }] })
     const { ctx, host } = fixture()
     render(ctx, host)
     const output = await settleTree(ctx, host)
     expect(dirError(output)).toBe('')
     expect(nodes(output).some((node) => node.props?.className === 'edrv-tree-loading' && node.children.includes(message))).toBe(true)
     await vi.advanceTimersByTimeAsync(300)
-    expect(explorerSave).toHaveBeenLastCalledWith('one', { root: '/workspace', expanded: ['locked'] })
+    expect(explorerSave).toHaveBeenLastCalledWith('one', { root: ROOT, expanded: [ROOT + '/locked'] })
   })
   it('clears loading after recovery and allows a recreated directory to expand manually', async () => {
-    harness.entries = { '': [{ name: 'gone', path: 'gone', type: 'directory' }] }
-    vi.mocked(explorerLoad).mockReturnValue({ root: '/workspace', expanded: ['gone'] })
-    vi.mocked(rpc).mockImplementation(async (_method, args) => args.path === 'gone'
-      ? { ok: false, error: '目录不存在' } : { ok: true, entries: harness.entries[''] })
+    harness.entries = { [ROOT]: [{ name: 'gone', path: ROOT + '/gone', type: 'directory' }] }
+    vi.mocked(explorerLoad).mockReturnValue({ root: ROOT, expanded: [ROOT + '/gone'] })
+    vi.mocked(rpc).mockImplementation(async (_method, args) => args.path === ROOT + '/gone'
+      ? { ok: false, error: '目录不存在' } : { ok: true, entries: harness.entries[ROOT] })
     const { ctx, host } = fixture()
     render(ctx, host)
     let output = await settleTree(ctx, host)
     expect(mounted(output)[0].props.isOpen).toBe(false)
     expect(nodes(output).some((node) => node.children.includes('加载中…'))).toBe(false)
-    vi.mocked(rpc).mockResolvedValue({ ok: true, entries: [{ name: 'child.ts', path: 'gone/child.ts', type: 'file' }] })
-    mounted(output)[0].props.onSelect('gone', true)
+    vi.mocked(rpc).mockResolvedValue({ ok: true, entries: [{ name: 'child.ts', path: ROOT + '/gone/child.ts', type: 'file' }] })
+    mounted(output)[0].props.onSelect(ROOT + '/gone', true)
     output = await settleTree(ctx, host)
     expect(mounted(output)[0].props.isOpen).toBe(true)
-    expect(mounted(output).some((node) => node.props.path === 'gone/child.ts')).toBe(true)
+    expect(mounted(output).some((node) => node.props.path === ROOT + '/gone/child.ts')).toBe(true)
   })
   it('retains SWR cached entries on a failed background load', async () => {
-    harness.entries.gone = [{ name: 'child.ts', path: 'gone/child.ts', type: 'file' }]
-    vi.mocked(explorerLoad).mockReturnValue({ root: '/workspace', expanded: ['gone'] })
+    harness.entries[ROOT + '/gone'] = [{ name: 'child.ts', path: ROOT + '/gone/child.ts', type: 'file' }]
+    vi.mocked(explorerLoad).mockReturnValue({ root: ROOT, expanded: [ROOT + '/gone'] })
     vi.mocked(rpc).mockResolvedValue({ ok: false, error: '目录不存在' })
     const { ctx, host } = fixture()
     render(ctx, host)
     expect(dirError(await settleTree(ctx, host))).toBe('')
     await vi.advanceTimersByTimeAsync(300)
-    expect(explorerSave).toHaveBeenLastCalledWith('one', { root: '/workspace', expanded: ['gone'] })
+    expect(explorerSave).toHaveBeenLastCalledWith('one', { root: ROOT, expanded: [ROOT + '/gone'] })
   })
 })
 
@@ -209,19 +216,19 @@ describe('file tree viewport', () => {
     render(ctx, host); render(ctx, host)
     let output = render(ctx, host)
     expect(mounted(output).length).toBeLessThanOrEqual(27)
-    expect(mounted(output)[0].props.path).toBe('f0.ts')
+    expect(mounted(output)[0].props.path).toBe(ROOT + '/f0.ts')
     reveal('f9999.ts')
     render(ctx, host); output = render(ctx, host)
-    const last = mounted(output).find((node) => node.props.path === 'f9999.ts')
+    const last = mounted(output).find((node) => node.props.path === ROOT + '/f9999.ts')
     expect(last).toBeDefined()
     expect(last.props).toMatchObject({ reveal: true, pending: 2 })
     const committedRow = last.type(last.props)
-    expect(committedRow.props['data-edrv-path']).toBe('f9999.ts')
+    expect(committedRow.props['data-edrv-path']).toBe(ROOT + '/f9999.ts')
     expect(committedRow.props.className).toContain('edrv-tree-reveal')
     expect(host.querySelector).not.toHaveBeenCalled()
     expect(host.scrollTop).toBe(10000 * 24 - 240)
-    last.props.onSelect('f9999.ts', false)
-    expect(ctx.openFile).toHaveBeenCalledWith('f9999.ts')
+    last.props.onSelect(ROOT + '/f9999.ts', false)
+    expect(ctx.openFile).toHaveBeenCalledWith(ROOT + '/f9999.ts')
   })
   it('scroll frame is coalesced, cancelled on unmount, and zero-height measurement preserves position', () => {
     const { ctx, host } = fixture()
@@ -233,7 +240,7 @@ describe('file tree viewport', () => {
     expect(requestAnimationFrame).toHaveBeenCalledTimes(1)
     harness.frames.shift()()
     output = render(ctx, host)
-    expect(mounted(output)[0].props.path).toBe('f92.ts')
+    expect(mounted(output)[0].props.path).toBe(ROOT + '/f92.ts')
     host.clientHeight = 0
     for (const observer of harness.observers) observer.callback()
     tree.props.onScroll(); harness.frames.shift()()
@@ -249,8 +256,8 @@ describe('file tree viewport', () => {
     expect(harness.observers.every((observer) => observer.disconnect.mock.calls.length > 0)).toBe(true)
   })
   it('real expand/collapse preserves visible path and closes a removed descendant menu', () => {
-    harness.entries[''] = [{ name: 'dir', path: 'dir', type: 'directory' }, ...files(10000)]
-    harness.entries.dir = [{ name: 'child.meta', path: 'dir/child.meta', type: 'file' }]
+    harness.entries[ROOT] = [{ name: 'dir', path: ROOT + '/dir', type: 'directory' }, ...treeFiles(10000)]
+    harness.entries[ROOT + '/dir'] = [{ name: 'child.meta', path: ROOT + '/dir/child.meta', type: 'file' }]
     const { ctx, host } = fixture()
     render(ctx, host); render(ctx, host)
     let output = render(ctx, host)
@@ -259,13 +266,13 @@ describe('file tree viewport', () => {
     const tree = nodes(output).find((node) => node.props.onScroll)
     host.scrollTop = 2400
     tree.props.onScroll(); harness.frames.shift()(); render(ctx, host)
-    select('dir', true)
+    select(ROOT + '/dir', true)
     output = render(ctx, host); output = render(ctx, host)
     expect(host.scrollTop).toBe(2424)
-    context('dir/child.meta', 'file', { clientX: 1, clientY: 2, preventDefault() {}, stopPropagation() {} })
+    context(ROOT + '/dir/child.meta', 'file', { clientX: 1, clientY: 2, preventDefault() {}, stopPropagation() {} })
     output = render(ctx, host)
     expect(nodes(output).some((node) => node.type === 'menu')).toBe(true)
-    select('dir', true)
+    select(ROOT + '/dir', true)
     output = render(ctx, host)
     expect(nodes(output).some((node) => node.type === 'menu')).toBe(false)
     expect(host.scrollTop).toBe(2400)
@@ -274,7 +281,7 @@ describe('file tree viewport', () => {
     const { ctx, host } = fixture()
     render(ctx, host); render(ctx, host)
     let output = render(ctx, host)
-    mounted(output)[0].props.onContext('f0.ts', 'file', { clientX: 1, clientY: 2, preventDefault() {}, stopPropagation() {} })
+    mounted(output)[0].props.onContext(ROOT + '/f0.ts', 'file', { clientX: 1, clientY: 2, preventDefault() {}, stopPropagation() {} })
     output = render(ctx, host)
     expect(nodes(output).some((node) => node.type === 'menu')).toBe(true)
     reveal('f9999.ts'); render(ctx, host); output = render(ctx, host)
@@ -283,5 +290,116 @@ describe('file tree viewport', () => {
     output = render(ctx, host)
     expect(nodes(output).some((node) => node.type === 'menu')).toBe(false)
     expect(host.scrollTop).toBe(0)
+  })
+})
+
+describe('multi-root workspace folders', () => {
+  /** @private @returns Viewport and sidebar context with two workspace folders. */
+  function multiFixture() {
+    const { host, ctx } = fixture()
+    ctx.workspaceRoots = {
+      ready: true,
+      title: 'proj',
+      roots: [
+        { path: '/one', name: 'one', main: true },
+        { path: '/two', name: 'two' },
+      ],
+    }
+    ctx.cwd = '/one'
+    ctx.pendingByPath = {}
+    return { host, ctx }
+  }
+  /** @private @param dirs Absolute directory → entries map used by the listDir mock. */
+  function mockDirs(dirs: Record<string, TreeEntry[]>) {
+    vi.mocked(rpc).mockImplementation(async (_method, args) => {
+      const entries = dirs[args.path]
+      return entries ? { ok: true, entries } : { ok: false, error: '目录不存在' }
+    })
+  }
+
+  it('shows folder roots with absolute rows, collapses roots, and resolves activity in the second root', async () => {
+    mockDirs({
+      '/one': [{ name: 'a.ts', path: '/one/a.ts', type: 'file' }],
+      '/two': [{ name: 'b.ts', path: '/two/b.ts', type: 'file' }],
+    })
+    const { ctx, host } = multiFixture()
+    ctx.activePath = '/two/b.ts'
+    ctx.pendingByPath = { '/two/b.ts': 3 }
+    render(ctx, host)
+    let output = await settleTree(ctx, host)
+    let rows = mounted(output)
+    expect(rows.map((row) => row.props.path)).toEqual(['/one', '/one/a.ts', '/two', '/two/b.ts'])
+    expect(rows[0].props.isRoot).toBe(true)
+    expect(rows[2].props.isRoot).toBe(true)
+    const rootRow = rows[2].type(rows[2].props)
+    expect(rootRow.props.draggable).toBe(false)
+    expect(rootRow.props['data-edrv-root']).toBe('1')
+    // 额外根的页签/差异路径以绝对形态保存，直接匹配树行。
+    expect(rows[3].props).toMatchObject({ active: true, pending: 3 })
+    // 根行折叠/展开。
+    rows[2].props.onSelect('/two', true)
+    output = await settleTree(ctx, host)
+    expect(mounted(output).map((row) => row.props.path)).toEqual(['/one', '/one/a.ts', '/two'])
+    mounted(output)[2].props.onSelect('/two', true)
+    output = await settleTree(ctx, host)
+    expect(mounted(output).some((row) => row.props.path === '/two/b.ts')).toBe(true)
+  })
+
+  it('reveals and opens a file in a second root', async () => {
+    mockDirs({
+      '/one': [{ name: 'a.ts', path: '/one/a.ts', type: 'file' }],
+      '/two': [{ name: 'b.ts', path: '/two/b.ts', type: 'file' }],
+    })
+    const { ctx, host } = multiFixture()
+    render(ctx, host); render(ctx, host)
+    reveal('/two/b.ts')
+    let output = await settleTree(ctx, host)
+    const row = mounted(output).find((node) => node.props.path === '/two/b.ts')
+    expect(row?.props.reveal).toBe(true)
+    row?.props.onSelect('/two/b.ts', false)
+    expect(ctx.openFile).toHaveBeenCalledWith('/two/b.ts')
+  })
+
+  it('adds and removes workspace folders from the live root snapshot without remounting', async () => {
+    mockDirs({
+      '/one': [{ name: 'a.ts', path: '/one/a.ts', type: 'file' }],
+      '/two': [{ name: 'b.ts', path: '/two/b.ts', type: 'file' }],
+      '/three': [{ name: 'c.ts', path: '/three/c.ts', type: 'file' }],
+    })
+    const { ctx, host } = multiFixture()
+    render(ctx, host)
+    let output = await settleTree(ctx, host)
+    expect(mounted(output).some((row) => row.props.path === '/three/c.ts')).toBe(false)
+
+    ctx.workspaceRoots = {
+      ready: true,
+      title: 'proj',
+      roots: [
+        { path: '/one', name: 'one', main: true },
+        { path: '/two', name: 'two' },
+        { path: '/three', name: 'three' },
+      ],
+    }
+    render(ctx, host)
+    output = await settleTree(ctx, host)
+    expect(mounted(output).map((row) => row.props.path)).toEqual([
+      '/one', '/one/a.ts', '/two', '/two/b.ts', '/three', '/three/c.ts',
+    ])
+
+    ctx.workspaceRoots = { ready: true, title: 'proj', roots: [{ path: '/one', name: 'one', main: true }] }
+    render(ctx, host)
+    output = await settleTree(ctx, host)
+    expect(mounted(output).map((row) => row.props.path)).toEqual(['/one/a.ts'])
+  })
+
+  it('shows only the root-level failure in the banner while other roots render', async () => {
+    mockDirs({
+      '/one': [{ name: 'a.ts', path: '/one/a.ts', type: 'file' }],
+    })
+    const { ctx, host } = multiFixture()
+    render(ctx, host)
+    const output = await settleTree(ctx, host)
+    expect(dirError(output)).toBe('目录不存在')
+    expect(mounted(output).some((row) => row.props.path === '/one/a.ts')).toBe(true)
   })
 })

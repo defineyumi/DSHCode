@@ -72,21 +72,31 @@ export function checkRenameName(raw: unknown): string | null {
  * @returns 拼接后的相对路径
  */
 export function joinRelPath(dir: string, name: string): string {
-  const base = normPath(dir).replace(/\/+$/, '')
+  const base = normPath(dir).replace(/\/+$/, '') || (normPath(dir).startsWith('/') ? '/' : '')
   const add = normPath(name).replace(/^\/+/, '')
+  if (base === '/') return '/' + add
   return base ? base + '/' + add : add
 }
 
 /**
- * 取相对路径的父目录（顶层条目返回空串 = 根）。
+ * 取路径的父目录：相对路径顶层条目返回空串（= 根）；绝对路径保留根前缀与盘符。
+ * 例：src/a.ts → src；/home/me/a.ts → /home/me；/a.ts → /；C:/work/a.ts → C:/work。
  * @author ddj 2026年09月22号
- * @param path 工作区相对路径
- * @returns 父目录相对路径
+ * @param path 工作区相对路径或绝对路径
+ * @returns 父目录（绝对路径保持绝对形态）
  */
 export function parentRelOf(path: string): string {
-  const parts = normPath(path).split('/').filter(Boolean)
+  const text = normPath(path)
+  if (!text) return ''
+  const unc = text.startsWith('//')
+  const absolute = unc || text.startsWith('/') || /^[A-Za-z]:(?:\/|$)/.test(text)
+  const parts = text.split('/').filter(Boolean)
+  const drive = /^[A-Za-z]:$/.test(parts[0] ?? '') ? parts.shift() : undefined
   parts.pop()
-  return parts.join('/')
+  const joined = parts.join('/')
+  if (drive) return joined ? drive + '/' + joined : drive + '/'
+  if (absolute) return (unc ? '//' : '/') + joined
+  return joined
 }
 
 /**
@@ -112,4 +122,48 @@ export function isSubPath(base: string, other: string): boolean {
   const o = normPath(other).replace(/\/+$/, '')
   if (!b) return false
   return o === b || o.startsWith(b + '/')
+}
+
+/**
+ * 是否绝对路径（平台无关：POSIX/UNC 根或 Windows 盘符）。
+ * @param path 路径
+ * @returns 是否绝对路径
+ */
+export function isAbsoluteFsPath(path: unknown): boolean {
+  return /^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(String(path ?? ''))
+}
+
+/**
+ * 归一化绝对路径：POSIX `/`、UNC `//server/share`、Windows 盘符 `C:/`。
+ * 拒绝 NUL/控制字符、`..` 段与超长段；相对路径或非法输入返回 null。
+ * @param raw 原始绝对路径
+ * @returns 归一化绝对路径，非法返回 null
+ */
+export function normalizeAbsolutePath(raw: unknown): string | null {
+  const text = normPath(raw)
+  if (!text || text.includes('\0')) return null
+  let prefix: string
+  let rest: string
+  const drive = /^([A-Za-z]):(?:\/|$)/.exec(text)
+  if (drive) {
+    prefix = drive[1] + ':/'
+    rest = text.slice(2)
+  } else if (text.startsWith('//')) {
+    prefix = '//'
+    rest = text.slice(2)
+  } else if (text.startsWith('/')) {
+    prefix = '/'
+    rest = text.slice(1)
+  } else {
+    return null
+  }
+  const segs: string[] = []
+  for (const seg of rest.split('/')) {
+    if (!seg || seg === '.') continue
+    if (seg === '..') return null
+    if (/[\0-\x1f]/.test(seg)) return null
+    if (seg.length > NAME_MAX) return null
+    segs.push(seg)
+  }
+  return prefix + segs.join('/')
 }

@@ -11,6 +11,8 @@ export interface TreeRow {
   isDir?: boolean
   isOpen?: boolean
   text?: string
+  /** 工作区根目录行（多根模式下由本插件合成，不属于任何目录列表）。 */
+  root?: boolean
 }
 
 export interface TreeViewport {
@@ -71,6 +73,87 @@ export function flattenTree(entriesOf: (rel: string) => TreeEntry[] | null,
     for (let index = entries.length - 1; index >= 0; index--) {
       pending.push({ rel: current.rel, depth: current.depth, entry: entries[index] })
     }
+  }
+  return rows
+}
+
+/** 多根工作区的根描述（path 是树的绝对路径键）。 */
+export interface WorkspaceTreeRoot {
+  path: string
+  name: string
+}
+
+/**
+ * 展开多根工作区树：单根时直接展示根目录子项（VS Code 风格，不显示根行）；
+ * 多根时为每个根合成可折叠的根行（默认展开），根内条目用绝对路径作 key。
+ * 嵌套在其他根内的根目录只作为自己的根行出现，避免同一路径重复出现。
+ * @param roots 工作区根
+ * @param entriesOf 绝对目录路径 → 条目（null 表示未加载/失败）
+ * @param expanded 展开标记；多根根行缺省视为展开（仅 false 折叠）
+ * @param loading 加载中标记
+ * @param errors 列取失败文案（按绝对目录路径）
+ * @returns 扁平树行
+ */
+export function flattenWorkspaceTree(
+  roots: readonly WorkspaceTreeRoot[],
+  entriesOf: (dir: string) => TreeEntry[] | null,
+  expanded: Record<string, boolean>,
+  loading: Record<string, boolean>,
+  errors?: Record<string, string>,
+): TreeRow[] {
+  const rows: TreeRow[] = []
+  const list = Array.isArray(roots) ? roots : []
+  if (!list.length) return rows
+  const rootSet = new Set(list.map((root) => root.path))
+
+  /** @param dir 绝对目录 @param depth 子项深度 @returns 该目录的占位错误行文本 */
+  function placeholderOf(dir: string, depth: number): TreeRow {
+    const failure = errors?.[dir]
+    return {
+      key: dir + ':loading',
+      depth,
+      text: loading[dir] ? '加载中…' : (failure || '无法加载'),
+    }
+  }
+
+  /** @param dir 绝对目录 @param depth 子项深度 @param skipRoots 是否跳过嵌套工作区根 */
+  function appendChildren(dir: string, depth: number, skipRoots: boolean): void {
+    const entries = entriesOf(dir)
+    if (!entries) {
+      rows.push(placeholderOf(dir, depth))
+      return
+    }
+    for (const entry of entries) {
+      if (skipRoots && rootSet.has(entry.path)) continue
+      const isDir = entry.type === 'directory'
+      const isOpen = isDir && expanded[entry.path] === true
+      rows.push({
+        key: entry.path,
+        depth,
+        e: entry,
+        isDir,
+        isOpen,
+      })
+      if (isOpen) appendChildren(entry.path, depth + 1, skipRoots)
+    }
+  }
+
+  if (list.length === 1) {
+    appendChildren(list[0].path, 0, true)
+    return rows
+  }
+
+  for (const root of list) {
+    const open = expanded[root.path] !== false
+    rows.push({
+      key: root.path,
+      depth: 0,
+      e: { name: root.name, path: root.path, type: 'directory' },
+      isDir: true,
+      isOpen: open,
+      root: true,
+    })
+    if (open) appendChildren(root.path, 1, true)
   }
   return rows
 }

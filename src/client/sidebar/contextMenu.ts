@@ -9,10 +9,12 @@
 import type { TreeEntry } from '../../shared/rpc.js'
 import type { SidebarCtx } from './types.js'
 
-/** 右键目标（树行/面板空白区，path 相对工作区根，'' 表示根目录）。 */
+/** 右键目标（树行/面板空白区；path 为树的绝对路径，'' 表示多根模式下的空白区）。 */
 export interface TreeMenuTarget {
   path: string
   type: TreeEntry['type']
+  /** 工作区文件夹根行/单根空白区：允许新建/粘贴，但不可重命名、删除、剪切、复制等。 */
+  root?: boolean
 }
 
 /** 一条右键菜单项定义。 */

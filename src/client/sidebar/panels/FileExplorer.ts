@@ -23,12 +23,13 @@ import { explorerLoad, explorerSave } from '../../state/explorerCache.js'
 import { entriesCacheGet, entriesCacheIsFresh, entriesCachePut } from '../../state/explorerEntriesCache.js'
 import { setDragRef } from '../../dragRef.js'
 import { workspaceScopeOf } from '../../state/scopeStore.js'
-import { ancestorDirsOf } from '../../tabActions.js'
 import { emitRefresh } from '../../events.js'
-import { useExplorerReveal, treeRevealPath } from './useExplorerReveal.js'
+import { useExplorerReveal } from './useExplorerReveal.js'
 import type { SidebarCtx } from '../types.js'
+import { workspaceFolderName } from '../../workspaceFolders.js'
+import { normalizeTreePath, resolveTreePath, treeAncestorsOf, treeSuffixWithinRoot } from '../../workspaceTree.js'
 
-import { flattenTree, treeAnchorTop, treeRevealTop, treeWindow, TREE_ROW_HEIGHT } from './treeWindow.js'
+import { flattenWorkspaceTree, treeAnchorTop, treeRevealTop, treeWindow, TREE_ROW_HEIGHT } from './treeWindow.js'
 const SAVE_DEBOUNCE_MS = 300
 const FOLLOW_INTERVAL_MS = 10_000
 const PREFETCH_MAX = 4
@@ -104,18 +105,19 @@ function newFolderIconEl() {
 
 /** @private @author ddj 2026年10月10号 @param props Stable primitive row fields. @returns Official file icon row. */
 function rowView(props) {
-  const { path, name, type, depth, isDir, isOpen, pending, active, context, reveal, selected, onSelect, onContext } = props
+  const { path, name, type, depth, isDir, isOpen, pending, active, context, reveal, selected, onSelect, onContext, isRoot } = props
   /** @private @author ddj 2026年10月10号 Handle row activation. */
   function select() { onSelect(path, isDir) }
   /** @private @author ddj 2026年10月10号 @param event Context trigger. */
-  function menu(event) { onContext(path, type, event) }
+  function menu(event) { onContext(path, type, event, Boolean(isRoot)) }
   return React.createElement('div', {
-    className: 'edrv-tree-row' + (selected ? ' edrv-tree-selected' : '') + (active ? ' edrv-tree-active' : '') + (context ? ' edrv-tree-context' : '')
+    className: 'edrv-tree-row' + (isRoot ? ' edrv-tree-root' : '') + (selected ? ' edrv-tree-selected' : '') + (active ? ' edrv-tree-active' : '') + (context ? ' edrv-tree-context' : '')
       + (reveal ? ' edrv-tree-reveal' : ''),
     title: path, 'data-edrv-path': path,
     'data-edrv-dir': isDir ? '1' : undefined,
-    draggable: true,
-    onDragStart: (event) => setDragRef(event, { path, isDir }),
+    'data-edrv-root': isRoot ? '1' : undefined,
+    draggable: !isRoot,
+    onDragStart: isRoot ? undefined : (event) => setDragRef(event, { path, isDir }),
     style: { paddingLeft: 6 + depth * 14 }, onClick: select, onContextMenu: menu,
   },
     React.createElement('span', { className: 'edrv-tree-chev' }, isDir ? (isOpen ? '▾' : '▸') : ''),
@@ -133,6 +135,7 @@ export function FileExplorer(props) {
   const ctx = props?.ctx
   const sessionId = ctx?.sessionId
   const workspaceFolders = ctx?.workspaceFolders
+  const cwd = ctx?.cwd ?? null
   // 状态作用域：展开树/条目缓存按工作区隔离（同工作区切对话恢复同一份），无 cwd 回退会话
   const scope = ctx?.scope ?? workspaceScopeOf(null, sessionId)
   const scopeRef = React.useRef(scope)
@@ -140,11 +143,36 @@ export function FileExplorer(props) {
   const openFile = ctx?.openFile
   const activePath = ctx?.activePath ?? null
   const pendingByPath = ctx?.pendingByPath ?? {}
-  const [root, setRoot] = React.useState(null)
-  const [dirs, setDirs] = React.useState({}) // rel → 最新条目（本会话内存态）
+  // 工作区根：DSH 工作区的 environment resources（首项为主目录）；数据未就绪时回退会话 cwd 单根。
+  const providedRoots = ctx?.workspaceRoots?.roots
+  const rootsKey = Array.isArray(providedRoots) && providedRoots.length
+    ? providedRoots.map((root) => normalizeTreePath(root.path) + '\u0000' + String(root.name ?? '') + '\u0000' + (root.main ? '1' : '0')).join('\n')
+    : 'cwd:' + normalizeTreePath(cwd)
+  const roots = React.useMemo(() => {
+    const source = Array.isArray(providedRoots) && providedRoots.length ? providedRoots : null
+    if (source) {
+      const seen = new Set()
+      const out = []
+      for (const root of source) {
+        const path = normalizeTreePath(root.path)
+        if (!path || seen.has(path)) continue
+        seen.add(path)
+        out.push({ path, name: root.name || workspaceFolderName(path), main: root.main === true })
+      }
+      if (out.length) return out
+    }
+    const base = normalizeTreePath(cwd)
+    return base ? [{ path: base, name: workspaceFolderName(base), main: true }] : []
+  }, [rootsKey])
+  const rootsRef = React.useRef(roots)
+  rootsRef.current = roots
+  const cwdRef = React.useRef(cwd)
+  cwdRef.current = cwd
+  const multiRoot = roots.length > 1
+  const [dirs, setDirs] = React.useState({}) // 绝对目录路径 → 最新条目（本会话内存态）
   const [expanded, setExpanded] = React.useState({})
   const [loading, setLoading] = React.useState({})
-  const [errors, setErrors] = React.useState({}) // rel → 错误文案（根目录失败显示顶部横幅；子目录在展开处内联显示）
+  const [errors, setErrors] = React.useState({}) // 绝对目录路径 → 错误文案（根目录失败显示顶部横幅；子目录在展开处内联显示）
   const [menu, setMenu] = React.useState(null) // 右键菜单 { x, y, target }
   const [selected, setSelected] = React.useState(null) // 标题栏新建按钮的落点（最近选中/右键的树条目）
   const [foldersOpen, setFoldersOpen] = React.useState(false) // 工作区文件夹管理弹窗
@@ -163,16 +191,17 @@ export function FileExplorer(props) {
   const [viewport, setViewport] = React.useState({ scope, top: 0, height: 0 })
   const reloadDirRef = React.useRef(null) // loadDir 最新闭包（文件变化监听读取，防陈旧闭包）
   const changedTimerRef = React.useRef(null) // 文件变化合并去抖计时器
-  const changedRelRef = React.useRef(new Set()) // 待重列的相对目录集合（去抖窗口内合并）
+  const changedDirRef = React.useRef(new Set()) // 待重列的绝对目录集合（去抖窗口内合并）
+  const knownRootsRef = React.useRef({ scope: null, paths: new Set() })
 
-  /** 渲染取数：内存态 → 本地条目缓存 → null（显示加载态）。 */
-  const entriesOf = (rel) => dirsRef.current[rel] ?? entriesCacheGet(scope, rel) ?? null
+  /** 渲染取数（绝对目录路径）：内存态 → 本地条目缓存 → null（显示加载态）。 */
+  const entriesOf = (dir) => dirsRef.current[dir] ?? entriesCacheGet(scope, dir) ?? null
 
   /**
    * @private
    * @author ddj 2026年10月23号
    * @description 移除已删除目录的展开记录，经现有防抖持久化自愈；不改请求 token，保留 finally 的加载态清理。
-   * @param rel 已确认缺失的非根相对目录
+   * @param rel 已确认缺失的非根绝对目录
    */
   function dropDeadDir(rel) {
     setExpanded(removeExpansion)
@@ -187,7 +216,7 @@ export function FileExplorer(props) {
   }
 
   /** 预取子目录：≤4 个、排除重型目录、缓存新鲜跳过、已加载跳过、不级联。 */
-  const prefetchDirs = (rel, entries) => {
+  const prefetchDirs = (dir, entries) => {
     const want = []
     for (const e of entries) {
       if (e.type !== 'directory') continue
@@ -201,78 +230,87 @@ export function FileExplorer(props) {
   }
 
   /**
-   * 后台加载目录：token 守卫防乱序；force 跳过索引命中强制实列；
+   * 后台加载目录（绝对路径）：token 守卫防乱序；force 跳过索引命中强制实列；
    * 非 force 且已在途时跳过（避免轮询打断用户展开的响应）。
    */
-  const loadDir = (rel, opts) => {
+  const loadDir = (dir, opts) => {
     const force = opts?.force === true
     const doPrefetch = opts?.prefetch === true
-    if (!force && loadingRef.current[rel]) return
+    if (!force && loadingRef.current[dir]) return
     const tokens = tokensRef.current
-    const token = (tokens[rel] || 0) + 1
-    tokens[rel] = token
-    loadingRef.current = Object.assign({}, loadingRef.current, { [rel]: true })
-    setLoading((prev) => Object.assign({}, prev, { [rel]: true }))
+    const token = (tokens[dir] || 0) + 1
+    tokens[dir] = token
+    loadingRef.current = Object.assign({}, loadingRef.current, { [dir]: true })
+    setLoading((prev) => Object.assign({}, prev, { [dir]: true }))
     setErrors((prev) => {
       const next = Object.assign({}, prev)
-      delete next[rel]
+      delete next[dir]
       return next
     })
-    const args = { sessionId, path: rel }
+    const args = { sessionId, path: dir }
     if (force) args.force = true
     rpc('edrv.listDir', args).then((res) => {
-      if (scopeRef.current !== scope || tokensRef.current !== tokens || tokens[rel] !== token) return
+      if (scopeRef.current !== scope || tokensRef.current !== tokens || tokens[dir] !== token) return
       if (res && res.ok && Array.isArray(res.entries)) {
-        setDirs((prev) => Object.assign({}, prev, { [rel]: res.entries }))
-        if (res.root) setRoot((prev) => prev || res.root)
-        entriesCachePut(scope, rel, res.entries)
-        if (doPrefetch) prefetchDirs(rel, res.entries)
-      } else if (!entriesOf(rel)) {
+        setDirs((prev) => Object.assign({}, prev, { [dir]: res.entries }))
+        entriesCachePut(scope, dir, res.entries)
+        if (doPrefetch) prefetchDirs(dir, res.entries)
+      } else if (!entriesOf(dir)) {
         // 保留有缓存时的 SWR 降级；仅缺失的子目录自愈，根目录错误必须继续展示。
         const message = res?.error ? String(res.error) : '读取目录失败'
-        if (rel && message.startsWith(MISSING_DIR_PREFIX)) {
-          dropDeadDir(rel)
+        const isRoot = rootsRef.current.some((root) => root.path === dir)
+        if (!isRoot && message.startsWith(MISSING_DIR_PREFIX)) {
+          dropDeadDir(dir)
           return
         }
-        setErrors((prev) => Object.assign({}, prev, { [rel]: message }))
+        setErrors((prev) => Object.assign({}, prev, { [dir]: message }))
       }
     }).catch((e) => {
-      if (scopeRef.current !== scope || tokensRef.current !== tokens || tokens[rel] !== token) return
-      if (!entriesOf(rel)) {
-        setErrors((prev) => Object.assign({}, prev, { [rel]: '读取目录异常:' + String(e) }))
+      if (scopeRef.current !== scope || tokensRef.current !== tokens || tokens[dir] !== token) return
+      if (!entriesOf(dir)) {
+        setErrors((prev) => Object.assign({}, prev, { [dir]: '读取目录异常:' + String(e) }))
       }
     }).finally(() => {
-      if (scopeRef.current !== scope || tokensRef.current !== tokens || tokens[rel] !== token) return
+      if (scopeRef.current !== scope || tokensRef.current !== tokens || tokens[dir] !== token) return
       setLoading((prev) => {
         const next = Object.assign({}, prev)
-        delete next[rel]
+        delete next[dir]
         return next
       })
     })
   }
   loadDirRef.current = loadDir
 
-  const toggle = (rel) => {
-    if (expanded[rel] === true) {
-      setExpanded((prev) => Object.assign({}, prev, { [rel]: false }))
+  const toggle = (dir) => {
+    const isRoot = rootsRef.current.some((root) => root.path === dir)
+    // 多根根行缺省为展开（仅显式 false 折叠）；普通目录缺省为折叠。
+    const open = isRoot ? expanded[dir] !== false : expanded[dir] === true
+    if (open) {
+      setExpanded((prev) => Object.assign({}, prev, { [dir]: false }))
       return
     }
-    setExpanded((prev) => Object.assign({}, prev, { [rel]: true }))
-    void loadDir(rel, { prefetch: true })
+    setExpanded((prev) => Object.assign({}, prev, { [dir]: true }))
+    void loadDir(dir, { prefetch: true })
   }
 
-  /** @private @author ddj 2026年10月14号 @param path Safe relative file path. Expands only the ancestor chain and reuses available directory entries. */
+  /** @private @author ddj 2026年10月14号 @param path Safe absolute tree path. Expands only the ancestor chain and reuses available directory entries. */
   function prepareReveal(path) {
-    const ancestors = ancestorDirsOf(path)
+    const ancestors = treeAncestorsOf(path, rootsRef.current)
+    if (!ancestors.length) return
     setExpanded(expandParents)
-    for (const dir of ['', ...ancestors]) {
+    for (const dir of ancestors) {
       if (entriesOf(dir)) continue
       void loadDir(dir, { prefetch: false })
     }
     /** @private @author ddj 2026年10月14号 @param prev Current expansion map. @returns Expanded ancestor map. */
     function expandParents(prev) {
       const next = Object.assign({}, prev)
-      for (const dir of ancestors) next[dir] = true
+      for (const dir of ancestors) {
+        const isRoot = rootsRef.current.some((root) => root.path === dir)
+        // 多根根行缺省展开；仅当之前显式折叠时补回 true，避免把根写进展开列表后引发多余刷新。
+        if (isRoot && prev[dir] !== false) continue
+        next[dir] = true
+      }
       return next
     }
   }
@@ -280,22 +318,30 @@ export function FileExplorer(props) {
   const refresh = (event) => {
     if (event?.detail?.scope && event.detail.scope !== scope) return
     if (event?.detail?.paths?.length) { for (const path of event.detail.paths) onFileChanged(path); return }
-    const keep = Object.keys(expandedRef.current).filter((k) => expandedRef.current[k] === true)
+    const currentRoots = rootsRef.current
+    const rootPaths = new Set(currentRoots.map((root) => root.path))
+    const next = {}
+    for (const [dir, flag] of Object.entries(expandedRef.current)) {
+      // 保留展开的目录；多根根行的显式折叠(false)也要保留，刷新后不能自动弹开。
+      if (flag === true || (flag === false && rootPaths.has(dir))) next[dir] = flag
+    }
     tokensRef.current = {}
     loadingRef.current = {}
     setMenu(null)
     setErrors({})
     // SWR：保留旧条目不清空，后台强制重列（force 跳过索引）
     setLoading({})
-    if (keep.length) {
-      const next = {}
-      for (const rel of keep) next[rel] = true
-      setExpanded(next)
-      for (const rel of keep) void loadDir(rel, { force: true, prefetch: true })
-    } else {
-      setExpanded({})
+    setExpanded(next)
+    expandedRef.current = next
+    const targets = []
+    for (const root of currentRoots) {
+      if (currentRoots.length > 1 && next[root.path] === false) continue
+      targets.push(root.path)
     }
-    void loadDir('', { force: true, prefetch: true })
+    for (const [dir, flag] of Object.entries(next)) {
+      if (flag === true && !targets.includes(dir)) targets.push(dir)
+    }
+    for (const dir of targets) void loadDir(dir, { force: true, prefetch: true })
   }
   refreshRef.current = refresh
   reloadDirRef.current = loadDir
@@ -305,24 +351,30 @@ export function FileExplorer(props) {
    * 去抖合并后对「已展开且存在」的目录强制重列（force 跳过 host 索引命中）。
    * host 侧 fileVersions 已顺手失效目录树缓存，这里补上「已渲染行」的即时刷新。
    * @author ddj 2026年09月15号
-   * @param path 发生变化的文件路径（工作区相对；绝对路径按最长已展开祖先匹配）
+   * @param path 发生变化的文件路径（相对会话 cwd 或绝对路径；解析到所属工作区根）
    */
   const onFileChanged = (path) => {
     if (typeof path !== 'string' || !path) return
-    const rel = path.replace(/\\/g, '/').replace(/^\.\//, '')
-    const parts = rel.split('/').filter(Boolean)
-    changedRelRef.current.add(parts.slice(0, -1).join('/'))
-    // 绝对路径（或已在更深层目录）：补上所有已展开的祖先目录
-    for (const dir of ancestorDirsOf(rel)) {
-      if (expandedRef.current[dir] === true) changedRelRef.current.add(dir)
+    const absolute = resolveTreePath(path, cwdRef.current, rootsRef.current)
+    if (!absolute) return
+    const ancestors = treeAncestorsOf(absolute, rootsRef.current)
+    if (!ancestors.length) return
+    // 变化条目的父目录总是需要重列；其已展开的祖先目录（可能聚合了子目录状态）一并刷新。
+    changedDirRef.current.add(ancestors[ancestors.length - 1])
+    for (const dir of ancestors.slice(0, -1)) {
+      if (expandedRef.current[dir] === true) changedDirRef.current.add(dir)
     }
     if (changedTimerRef.current) return
     changedTimerRef.current = window.setTimeout(() => {
       changedTimerRef.current = null
-      const targets = [...changedRelRef.current]
-      changedRelRef.current.clear()
+      const targets = [...changedDirRef.current]
+      changedDirRef.current.clear()
+      const currentRoots = rootsRef.current
       for (const dir of targets) {
-        if (dir !== '' && expandedRef.current[dir] !== true) continue
+        const isRoot = currentRoots.some((root) => root.path === dir)
+        if (isRoot) {
+          if (currentRoots.length > 1 && expandedRef.current[dir] === false) continue
+        } else if (expandedRef.current[dir] !== true) continue
         void reloadDirRef.current?.(dir, { force: true, prefetch: false })
       }
     }, FILE_CHANGE_DEBOUNCE_MS)
@@ -338,36 +390,79 @@ export function FileExplorer(props) {
     return () => {
       window.removeEventListener('edrv:file-changed', handler)
       if (changedTimerRef.current) { clearTimeout(changedTimerRef.current); changedTimerRef.current = null }
+      changedDirRef.current.clear()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   React.useEffect(() => {
+    const currentRoots = rootsRef.current
     tokensRef.current = {}
     loadingRef.current = {}
+    dirsRef.current = {}
+    expandedRef.current = {}
     setDirs({})
-    setExpanded({})
     setLoading({})
     setErrors({})
     setMenu(null)
     setSelected(null)
     setFoldersOpen(false)
-    setRoot(null)
-    // 恢复上次展开状态（对齐 VSCode：持久化展开路径，条目缓存即时渲染、后台刷新）
+    // 恢复上次展开状态（对齐 VSCode：持久化展开路径，条目缓存即时渲染、后台刷新）；
+    // 旧版本缓存的相对路径按当前 cwd/工作区根迁移为绝对树路径。
     const cached = scope ? explorerLoad(scope) : null
     const restored = cached?.expanded ?? []
-    if (cached?.root) setRoot(cached.root)
-    if (restored.length) {
-      const next = {}
-      for (const rel of restored) next[rel] = true
-      setExpanded(next)
+    const next = {}
+    for (const dir of restored) {
+      const resolved = resolveTreePath(dir, cwdRef.current, currentRoots)
+      if (resolved) next[resolved] = true
     }
-    void loadDir('', { prefetch: true })
-    for (const rel of restored) {
-      if (rel) void loadDir(rel, { prefetch: true })
-    }
+    expandedRef.current = next
+    setExpanded(next)
+    knownRootsRef.current = { scope, paths: new Set(currentRoots.map((root) => root.path)) }
+    const load = loadDirRef.current
+    for (const root of currentRoots) load?.(root.path, { prefetch: true })
+    for (const dir of Object.keys(next)) load?.(dir, { prefetch: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope])
+
+  // 工作区文件夹变化（弹窗增删/设为主目录）：立即加载新根，并清理已移除根的折叠记录。
+  React.useEffect(() => {
+    const currentRoots = rootsRef.current
+    if (!currentRoots.length) {
+      knownRootsRef.current = { scope, paths: new Set() }
+      return
+    }
+    const known = knownRootsRef.current
+    const sameScope = known.scope === scope
+    const knownPaths = sameScope ? known.paths : new Set()
+    const added = currentRoots.filter((root) => !knownPaths.has(root.path)).map((root) => root.path)
+    knownRootsRef.current = { scope, paths: new Set(currentRoots.map((root) => root.path)) }
+
+    setExpanded((prev) => {
+      const next = {}
+      let changed = false
+      for (const [dir, flag] of Object.entries(prev)) {
+        if (currentRoots.some((root) => treeSuffixWithinRoot(root.path, dir) !== null)) next[dir] = flag
+        else changed = true
+      }
+      if (!changed) return prev
+      expandedRef.current = next
+      return next
+    })
+
+    // 新加入的文件夹：即时加载；移除后重新加入时即使内存里还有旧条目也强制刷新。
+    for (const dir of added) void loadDir(dir, { force: knownPaths.size > 0, prefetch: true })
+    for (const root of currentRoots) {
+      if (added.includes(root.path)) continue
+      if (!entriesOf(root.path)) void loadDir(root.path, { prefetch: true })
+    }
+    for (const [dir, flag] of Object.entries(expandedRef.current)) {
+      if (flag !== true) continue
+      if (!currentRoots.some((root) => treeSuffixWithinRoot(root.path, dir) !== null)) continue
+      if (!entriesOf(dir)) void loadDir(dir, { prefetch: true })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rootsKey])
 
   // 展开状态防抖写回 localStorage（重启后恢复展开结构；按工作区作用域隔离）
   React.useEffect(() => {
@@ -376,12 +471,12 @@ export function FileExplorer(props) {
     saveTimerRef.current = setTimeout(() => {
       saveTimerRef.current = null
       const expandedList = Object.keys(expanded).filter((k) => expanded[k] === true)
-      explorerSave(scope, { root, expanded: expandedList })
+      explorerSave(scope, { root: roots[0]?.path ?? null, expanded: expandedList })
     }, SAVE_DEBOUNCE_MS)
     return () => {
       if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
     }
-  }, [expanded, root, scope])
+  }, [expanded, rootsKey, scope])
 
   // edrv:refresh（差异决策/回滚后）：保留旧条目，强制后台重列
   React.useEffect(() => {
@@ -391,29 +486,52 @@ export function FileExplorer(props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const activeTreePath = treeRevealPath(activePath)
+  const activeTreePath = resolveTreePath(activePath, cwd, roots)
+  // 待处理差异角标：差异记录路径可能是绝对或 cwd 相对，统一解析成树的绝对路径。
+  const pendingForTree = React.useMemo(() => {
+    const out = {}
+    for (const [key, count] of Object.entries(pendingByPath)) {
+      const n = Number(count) || 0
+      if (n <= 0) continue
+      const treePath = resolveTreePath(key, cwd, roots)
+      if (!treePath) continue
+      out[treePath] = Math.max(out[treePath] ?? 0, n)
+    }
+    return out
+  }, [pendingByPath, cwd, rootsKey])
 
-  // 10s 轻量跟随：已展开目录后台刷新（命中 host 索引，近零成本），树跟随 agent 写入
+  // 10s 轻量跟随：可见的根与已展开目录后台刷新（命中 host 索引，近零成本），树跟随 agent 写入
   React.useEffect(() => {
     if (!scope) return
     const timer = setInterval(() => {
       if (document.visibilityState === 'hidden') return
-      const open = Object.keys(expandedRef.current).filter((k) => expandedRef.current[k] === true)
-      if (!open.length) return
-      for (const rel of open) loadDirRef.current?.(rel, {})
+      const currentRoots = rootsRef.current
+      if (!currentRoots.length) return
+      const multi = currentRoots.length > 1
+      const targets = new Set()
+      for (const root of currentRoots) {
+        if (multi && expandedRef.current[root.path] === false) continue
+        targets.add(root.path)
+      }
+      for (const dir of Object.keys(expandedRef.current)) {
+        if (expandedRef.current[dir] === true) targets.add(dir)
+      }
+      for (const dir of targets) loadDirRef.current?.(dir, {})
     }, FOLLOW_INTERVAL_MS)
     return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope])
 
   /** @private @author ddj 2026年10月22号 @returns Complete expanded model; icon-only updates do not flatten again. */
-  function flatten() { return flattenTree(entriesOf, expanded, loading, errors) }
-  const treeRows = React.useMemo(flatten, [dirs, expanded, loading, errors, scope])
+  function flatten() { return flattenWorkspaceTree(roots, entriesOf, expanded, loading, errors) }
+  const treeRows = React.useMemo(flatten, [dirs, expanded, loading, errors, scope, rootsKey])
   // 选中条目被删除、改名或被折叠祖先隐藏后，工具栏新建回到工作区根目录
   React.useEffect(() => {
     if (!selected || !selected.path) return
-    if (!treeRows.some((row) => row.e?.path === selected.path)) setSelected(null)
-  }, [selected, treeRows])
+    if (treeRows.some((row) => row.e?.path === selected.path)) return
+    if (roots.some((root) => root.path === selected.path)) return
+    setSelected(null)
+  }, [selected, treeRows, rootsKey])
   const previousRows = React.useRef({ scope, rows: treeRows })
   let anchoredTop = 0
   if (viewport.scope === scope) {
@@ -475,7 +593,12 @@ export function FileExplorer(props) {
     return true
   }
   // 定位由完整数据索引兑现，目标无需预先挂载 DOM；异步祖先加载后 hook 会重试。
-  const { revealPath } = useExplorerReveal({ scope, activePath, treeRef, prepare: prepareReveal, locate: locateTree })
+  const { revealPath } = useExplorerReveal({
+    scope, activePath, treeRef, prepare: prepareReveal, locate: locateTree,
+    // 页签路径可能是 cwd 相对（cwd 内）或绝对（额外工作区根），统一解析成树的绝对路径。
+    resolvePath: (path) => resolveTreePath(path, cwd, roots),
+    resolveKey: rootsKey,
+  })
   /** @private @author ddj 2026年10月10号 @param path Row path. @param isDir Row kind. Routes selection through latest callback. */
   function selectRow(path, isDir) {
     setSelected({ path, type: isDir ? 'directory' : 'file' })
@@ -483,22 +606,27 @@ export function FileExplorer(props) {
   }
   const selectRef = React.useRef(selectRow)
   selectRef.current = selectRow
-  /** @private @author ddj 2026年10月10号 @param path Row path. @param type Entry type. @param event Context trigger. */
-  function contextRow(path, type, event) {
+  /** @private @author ddj 2026年10月10号 @param path Row path. @param type Entry type. @param event Context trigger. @param isRoot Whether the target is a workspace folder root row. */
+  function contextRow(path, type, event, isRoot) {
     event.preventDefault(); event.stopPropagation()
     setSelected({ path, type })
-    setMenu({ scope, x: event.clientX, y: event.clientY, target: { path, type } })
+    setMenu({ scope, x: event.clientX, y: event.clientY, target: { path, type, ...(isRoot ? { root: true } : {}) } })
   }
   const onSelect = React.useCallback((path, isDir) => selectRef.current(path, isDir), [])
-  const onContext = React.useCallback(contextRow, [scope])
-  const rootName = root ? String(root).split(/[\\/]/).pop() || root : ''
+  const onContext = React.useCallback((path, type, event, isRoot) => contextRow(path, type, event, isRoot), [scope])
+  const rootName = multiRoot
+    ? (ctx?.workspaceRoots?.title || '工作区 (' + roots.length + ')')
+    : (roots[0]?.name || '工作区')
+  const rootsTooltip = roots.map((root) => root.path).join('\n')
 
   /** @private @author ddj 2026年10月10号 @param row Flat descriptor. @returns Memo row; unaffected status objects retain identity. */
   function renderRow(row) {
     if (!row.e) return React.createElement('div', { key: row.key, className: 'edrv-tree-loading', style: { paddingLeft: 6 + row.depth * 14 } }, row.text)
     const { e, depth, isDir, isOpen } = row
+    const isRoot = row.root === true
     return React.createElement(ExplorerRow, { key: e.path, path: e.path, name: e.name, type: e.type, depth, isDir, isOpen,
-      pending: isDir ? 0 : pendingByPath[e.path] ?? 0, active: !isDir && e.path === activeTreePath,
+      isRoot,
+      pending: isDir ? 0 : pendingForTree[e.path] ?? 0, active: !isDir && e.path === activeTreePath,
       selected: Boolean(selected?.path && e.path === selected.path),
       context: Boolean(menu && menuEntries.length && menu.target.path === e.path), reveal: revealPath === e.path,
       onSelect, onContext })
@@ -509,8 +637,12 @@ export function FileExplorer(props) {
     ev.preventDefault()
     ev.stopPropagation()
     if (!ev.currentTarget.contains(ev.target)) return
-    setSelected({ path: '', type: 'directory' })
-    setMenu({ scope, x: ev.clientX, y: ev.clientY, target: { path: '', type: 'directory' } })
+    // 单根：空白处等价于根目录（新建/粘贴落在根）；多根：空白处没有确定落点，只提供工作区文件夹管理。
+    setSelected(roots.length === 1 ? { path: roots[0].path, type: 'directory' } : null)
+    setMenu({
+      scope, x: ev.clientX, y: ev.clientY,
+      target: { path: roots.length === 1 ? roots[0].path : '', type: 'directory', root: true },
+    })
   }
   /** 左键点击目录树空白处 → 取消行选择（标题栏新建回到工作区根目录）。 */
   function onTreeClick(ev) {
@@ -518,7 +650,11 @@ export function FileExplorer(props) {
     if (target instanceof Element && target.closest('.edrv-tree-row')) return
     setSelected(null)
   }
-  const menuValid = menu?.scope === scope && (menu.target.path === '' || treeRows.some((row) => row.e?.path === menu.target.path))
+  const menuValid = menu?.scope === scope && (
+    menu.target.path === ''
+    || roots.some((root) => root.path === menu.target.path)
+    || treeRows.some((row) => row.e?.path === menu.target.path)
+  )
   /** @private @author ddj 2026年10月22号 Close stale path menus instead of rebinding recycled rows. */
   function closeLostMenu() { if (menu && !menuValid) setMenu(null) }
   React.useEffect(closeLostMenu, [menu, menuValid])
@@ -533,8 +669,8 @@ export function FileExplorer(props) {
           separator: item.separator,
           onClick: () => item.run(menu.target, ctx),
         })),
-        // 根目录/空白处的附加入口：管理工作区文件夹（添加/移除）。
-        ...(workspaceFolders && menu.target.path === '' && menu.target.type === 'directory'
+        // 工作区根行/空白处的附加入口：管理工作区文件夹（添加/移除）。
+        ...(workspaceFolders && menu.target.type === 'directory' && (menu.target.root === true || menu.target.path === '')
           ? [{
               id: 'edrv-workspace-folders',
               label: '工作区文件夹…',
@@ -546,9 +682,9 @@ export function FileExplorer(props) {
     : []
 
   // 标题栏新建文件/新建文件夹：落点 = 选中目录（选中文件时取其父目录；未选择为根目录）
-  const targetDir = createTargetDir(selected)
+  const targetDir = createTargetDir(selected) || roots[0]?.path || ''
   const targetLabel = targetDir || '工作区根目录'
-  const canCreate = Boolean(ctx?.sessionId && typeof ctx?.prompt === 'function')
+  const canCreate = Boolean(ctx?.sessionId && typeof ctx?.prompt === 'function' && targetDir)
   const createIn = (kind) => {
     if (!canCreate) { ctx?.notify?.('名称输入不可用'); return }
     void createTreeEntry({ path: targetDir, type: 'directory' }, ctx, kind)
@@ -556,7 +692,7 @@ export function FileExplorer(props) {
 
   // 顶部横幅只展示根目录的失败；子目录错误（例如展开无权限目录）留在展开处内联显示。
   // 跨端会话缺失：裸错误替换为友好标题 + 详情（重试仍保留，会话在本端可用后即恢复）
-  const rawErrorText = typeof errors[''] === 'string' && errors[''] ? errors[''] : null
+  const rawErrorText = roots.map((root) => errors[root.path]).find((text) => typeof text === 'string' && text) ?? null
   const sessionMissing = isSessionMissingError(rawErrorText)
   const errorText = rawErrorText === null
     ? null
@@ -569,13 +705,13 @@ export function FileExplorer(props) {
         ? React.createElement('button', {
             type: 'button',
             className: 'edrv-side-root edrv-side-root-btn',
-            title: '管理工作区文件夹（添加 / 移除）' + (root ? ' — ' + root : ''),
+            title: '管理工作区文件夹（添加 / 移除）' + (rootsTooltip ? ' — ' + rootsTooltip : ''),
             'aria-haspopup': 'dialog',
             onClick: () => setFoldersOpen(true),
           },
-            React.createElement('span', { className: 'edrv-side-root-name' }, rootName || '工作区'),
+            React.createElement('span', { className: 'edrv-side-root-name' }, rootName),
             React.createElement('span', { className: 'edrv-side-root-caret', 'aria-hidden': true }, '▾'))
-        : React.createElement('span', { className: 'edrv-side-root', title: root || '' }, rootName)),
+        : React.createElement('span', { className: 'edrv-side-root', title: rootsTooltip }, rootName)),
       React.createElement('span', { style: { flex: 1 } }),
       React.createElement('button', {
         className: 'edrv-side-btn edrv-side-btn-new',

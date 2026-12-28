@@ -60,3 +60,24 @@ export function toTreeEntries(rel: string, children: DirChildLike[]): TreeEntry[
   }
   return out.sort(entryOrder)
 }
+
+/**
+ * 绝对目录列取结果 → TreeEntry 数组（path 为绝对树路径）。
+ * @param base 绝对目录（可带尾斜杠）
+ * @param children 目录子项
+ * @returns 目录优先排序的绝对路径条目
+ */
+export function toAbsoluteTreeEntries(base: string, children: DirChildLike[]): TreeEntry[] {
+  const dir = String(base || '/').replace(/\/+$/, '') || '/'
+  const out: TreeEntry[] = []
+  for (const child of children) {
+    if (!child || typeof child.name !== 'string' || !child.name) continue
+    out.push({
+      name: child.name,
+      path: dir.endsWith('/') ? dir + child.name : dir + '/' + child.name,
+      type: child.type === 'directory' ? 'directory' : child.type === 'file' ? 'file' : 'other',
+      size: typeof child.size === 'number' ? child.size : undefined,
+    })
+  }
+  return out.sort(entryOrder)
+}

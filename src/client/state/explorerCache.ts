@@ -5,6 +5,7 @@
  * 作者 ddj 2026-08-28
  */
 import { CACHE_KEY } from '../paths.js'
+import { isAbsoluteFsPath, normalizeAbsolutePath } from '../../shared/fsNames.js'
 
 /** localStorage 键前缀（按工作区作用域隔离，无 cwd 会话回退会话键）。 */
 const KEY_PREFIX = CACHE_KEY.expanded
@@ -19,15 +20,18 @@ export interface ExplorerCacheData {
 }
 
 /**
- * 归一化展开路径：去空白、反斜杠→斜杠、去首尾斜杠，`..` 段拒绝。
+ * 归一化展开路径：绝对路径保留根前缀与盘符；相对路径去空白、反斜杠→斜杠、
+ * 去首尾斜杠，`..` 段拒绝。
  * @author ddj 2026年08月28号
  * @param rel 目录相对路径（'' = 根）
  * @returns 归一化路径，非法返回 null
  */
 export function normalizeExpanded(rel: string | undefined | null): string | null {
-  const s = String(rel ?? '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+  const raw = String(rel ?? '').trim().replace(/\\/g, '/')
+  if (isAbsoluteFsPath(raw)) return normalizeAbsolutePath(raw)
+  const s = raw.replace(/^\/+|\/+$/g, '')
   if (!s) return ''
-  const segs = s.split('/').filter((seg) => seg !== '.')
+  const segs = s.split('/').filter((seg) => seg !== '.' && seg !== '')
   if (!segs.length) return ''
   for (const seg of segs) {
     if (seg === '..') return null

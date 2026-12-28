@@ -99,8 +99,10 @@ import { setupLaunchJson, prefetchSnippets } from '../dap/launchSnippetProvider.
 import { findArrayPos, LAUNCH_JSON_RE } from '../dap/launchInsert.js'
 import {
   absoluteOf, ancestorDirsOf, applyClose, baseNameOf, closeAll, closeOthers, closeRight, closeSaved,
-  evictPlan, insertTab, isTreeRevealable, normalizeTabs, pickActive, relativeOf, remapPathOf, tabPathOf, togglePin,
+  evictPlan, insertTab, normalizeTabs, pickActive, relativeOf, remapPathOf, tabPathOf, togglePin,
 } from '../tabActions.js'
+import { resolveTreePath, treeSuffixWithinRoot, workspaceRootOfTreePath } from '../workspaceTree.js'
+import { useWorkspaceRoots } from './useWorkspaceRoots.js'
 import { getMaxOpenEditors } from '../editorLimit.js'
 import { buildTabMenu } from '../tabMenu.js'
 import { tabPathHints } from '../tabLabels.js'
@@ -215,6 +217,9 @@ export function EditorView(props) {
     () => sessionsList?.getSnapshot?.()?.byId?.[sessionId]?.cwd ?? null,
     () => null,
   )
+  // 左侧资源管理器的工作区根：DSH 工作区文件夹（environment resources），
+  // 增删文件夹后官方快照变化，树随根列表立即更新；无工作区数据时退回会话 cwd。
+  const workspaceRoots = useWorkspaceRoots(props?.workspaceFolders, sessionId, cwd)
   // 状态作用域（scopeStore）：同工作区共享一份编辑区状态，无 cwd 回退会话隔离；
   // 迁移放渲染期（useMemo）——子面板恢复 effect 先于父 effect 执行，须先补齐工作区键
   const scope = React.useMemo(() => {
@@ -886,10 +891,11 @@ export function EditorView(props) {
    * 删除落盘后的页签收尾：关闭目标及其子树页签。
    * 不走 closeTab 的「先落盘」：文件已删除，落盘会把删除的文件写回磁盘。
    * @author ddj 2026年09月22号
-   * @param path 已删除的工作区相对路径
+   * @param path 已删除路径（菜单事件给出树的绝对路径；按会话 cwd 归一为页签形态）
    */
   const dropDeletedTabs = (path) => {
-    const doomed = tabsRef.current.filter((t) => t.path === path || t.path.startsWith(path + '/'))
+    const target = tabPathOf(path, cwd)
+    const doomed = tabsRef.current.filter((t) => t.path === target || t.path.startsWith(target + '/'))
     if (!doomed.length) return
     for (const tab of doomed) releaseTab(tab.path)
     commitClose(applyClose(tabsRef.current, new Set(doomed.map((t) => t.path)), activeRef.current))
@@ -902,18 +908,20 @@ export function EditorView(props) {
    * @param to 新路径
    */
   const remapRenamedTabs = (from, to) => {
-    setTabs((prev) => prev.map((tab) => ({ ...tab, path: remapPathOf(tab.path, from, to) })))
+    const fromPath = tabPathOf(from, cwd)
+    const toPath = tabPathOf(to, cwd)
+    setTabs((prev) => prev.map((tab) => ({ ...tab, path: remapPathOf(tab.path, fromPath, toPath) })))
     setDirtyMap((prev) => {
       const next = {}
-      for (const key of Object.keys(prev)) next[remapPathOf(key, from, to)] = prev[key]
+      for (const key of Object.keys(prev)) next[remapPathOf(key, fromPath, toPath)] = prev[key]
       return next
     })
     setWorkbench((current) => ({ ...current, groups: current.groups.map((group) => ({ ...group,
-      tabs: group.tabs.map((tab) => ({ ...tab, path: remapPathOf(tab.path, from, to) })),
-      active: group.active ? remapPathOf(group.active, from, to) : null,
+      tabs: group.tabs.map((tab) => ({ ...tab, path: remapPathOf(tab.path, fromPath, toPath) })),
+      active: group.active ? remapPathOf(group.active, fromPath, toPath) : null,
     })) }))
     setPlanActive(null)
-    setDiskActive((prev) => (prev ? remapPathOf(prev, from, to) : prev))
+    setDiskActive((prev) => (prev ? remapPathOf(prev, fromPath, toPath) : prev))
   }
 
   // 文件树右键的重命名/删除 → 页签同步（动作在 sidebar/menuItems.ts，经窗口事件桥接；
@@ -3384,11 +3392,12 @@ export function EditorView(props) {
    * @param path 工作区相对路径
    */
   const revealTabInView = (path) => {
-    if (!isTreeRevealable(path)) { setStatus('该文件不在工作区内，无法在资源管理器中定位'); return }
+    const treePath = resolveTreePath(path, cwd, workspaceRoots.roots)
+    if (!treePath) { setStatus('该文件不在工作区文件夹内，无法在资源管理器中定位'); return }
     setSidebarOn(true)
     setActivePanel('explorer')
     // 面板可能刚展开（FileExplorer 尚未挂载），故用窗口事件而非直接调用
-    window.dispatchEvent(new CustomEvent('edrv:reveal-path', { detail: { path } }))
+    window.dispatchEvent(new CustomEvent('edrv:reveal-path', { detail: { path: treePath } }))
     setStatus('已在资源管理器中定位：' + baseNameOf(path))
   }
 
@@ -3433,6 +3442,22 @@ export function EditorView(props) {
     const closing = new Set(group.tabs.filter((tab) => !kept.has(tab.path)).map((tab) => tab.path))
     closeTabs(applyClose(tabsRef.current, closing, activeRef.current), '已关闭编辑组页签')
   }
+  /**
+   * 页签路径 → 相对所属工作区文件夹的路径；无工作区归属时回退相对会话 cwd。
+   * @param path 页签规范路径（cwd 内相对，额外根为绝对）
+   * @returns 展示/复制的相对路径
+   */
+  const relativeForTab = (path) => {
+    const abs = resolveTreePath(path, cwd, workspaceRoots.roots)
+    if (abs) {
+      const root = workspaceRootOfTreePath(workspaceRoots.roots, abs)
+      if (root) {
+        const suffix = treeSuffixWithinRoot(root.path, abs)
+        if (suffix !== null) return suffix
+      }
+    }
+    return relativeOf(path, cwd)
+  }
   const tabMenuActions = (path) => ({
     'add-to-conversation': () => addRefToChat(path),
     'split-left': () => splitTab(path, 'left'),
@@ -3447,7 +3472,7 @@ export function EditorView(props) {
     'close-saved': () => closeInGroup(path, 'saved'),
     'close-all': () => closeInGroup(path, 'all'),
     'copy-path': () => copyText(absoluteOf(path, cwd), '已复制路径'),
-    'copy-relative-path': () => copyText(relativeOf(path, cwd), '已复制相对路径'),
+    'copy-relative-path': () => copyText(relativeForTab(path), '已复制相对路径'),
     'reveal-in-os': () => openInExplorer(path),
     'reveal-in-view': () => revealTabInView(path),
     'toggle-pinned': () => toggleTabPin(path),
@@ -3472,6 +3497,7 @@ export function EditorView(props) {
       canSplit: workbench.groups.length < GROUP_LIMIT && !workbench.floats.some((item) => item.group === ownerOf(workbench, tabMenu.path)?.id),
       canFloat: workbench.groups.length < GROUP_LIMIT,
       canReturn: ownerOf(workbench, tabMenu.path)?.id !== MAIN_GROUP,
+      canRevealInView: Boolean(resolveTreePath(tabMenu.path, cwd, workspaceRoots.roots)),
       closeChord: chordOf('edrv.closeTab'),
     }).map((entry) => Object.assign({}, entry, { onClick: actions[entry.id] }))
   }
@@ -4298,6 +4324,7 @@ export function EditorView(props) {
     outlineSources: props.outlineSources,
     fileMenuItems: props.fileMenuItems,
     workspaceFolders: props.workspaceFolders,
+    workspaceRoots,
     addToConversation,
     confirm: (message) => (typeof window === 'undefined' ? false : window.confirm(message)),
     notify: (message) => setStatus(message),

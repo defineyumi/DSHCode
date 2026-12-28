@@ -27,6 +27,10 @@ interface RevealOptions {
   activePath: string | null
   treeRef: React.RefObject<HTMLElement>
   prepare: (path: string) => void
+  /** Optional path resolver (multi-root tree uses absolute paths; relative editor paths resolve against cwd). */
+  resolvePath?: (path: string | null) => string | null
+  /** Changes when the resolver's workspace roots change, so the active-file reveal runs again. */
+  resolveKey?: string
   /** Optional virtual-list locator; success does not depend on mounted row DOM. */
   locate?: (path: string) => boolean
 }
@@ -38,7 +42,7 @@ interface RevealTarget {
 
 /** @private @author ddj 2026年10月14号 @param options Current workspace, active editor and tree preparation. @returns Highlight and manual request callback. Waits for committed rows without polling; unmount cancels highlight cleanup. */
 export function useExplorerReveal(options: RevealOptions) {
-  const { scope, activePath, treeRef } = options
+  const { scope, activePath, treeRef, resolveKey } = options
   const [target, setTarget] = React.useState<RevealTarget | null>(null)
   const [revealPath, setRevealPath] = React.useState<string | null>(null)
   const pending = React.useRef<RevealTarget | null>(null)
@@ -55,8 +59,8 @@ export function useExplorerReveal(options: RevealOptions) {
   function requestReveal(path: string | null): void {
     clearHighlight()
     setRevealPath(null)
-    const normalized = treeRevealPath(path)
     const current = latest.current
+    const normalized = (current.resolvePath ?? treeRevealPath)(path)
     const next = normalized ? { scope: current.scope, path: normalized, active: current.activePath } : null
     pending.current = next
     setTarget(next)
@@ -82,7 +86,7 @@ export function useExplorerReveal(options: RevealOptions) {
 
   /** @private @author ddj 2026年10月14号 Establishes the latest editor target after workspace tree restoration. */
   function followActive(): void { requestReveal(activePath) }
-  React.useEffect(followActive, [scope, activePath])
+  React.useEffect(followActive, [scope, activePath, resolveKey])
   React.useLayoutEffect(tryReveal)
 
   /** @private @author ddj 2026年10月14号 @returns Cleanup for manual events, resize observation and highlight timer. */

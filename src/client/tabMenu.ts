@@ -36,6 +36,8 @@ export interface TabMenuState {
   canSplit?: boolean
   canFloat?: boolean
   canReturn?: boolean
+  /** 目标能否在资源管理器定位（多根树可定位工作区根内的绝对路径；缺省按旧相对路径规则）。 */
+  canRevealInView?: boolean
 }
 
 /** 一条页签菜单项（ContextMenu 的展示形状 + 动作 id）。 */
@@ -88,7 +90,11 @@ export function buildTabMenu(state: TabMenuState): TabMenuEntry[] {
     { id: 'copy-path', label: '复制路径', separator: true },
     { id: 'copy-relative-path', label: '复制相对路径', disabled: !hasCwd(cwd) },
     { id: 'reveal-in-os', label: '在文件资源管理器中显示', separator: true, disabled: !hasSession },
-    { id: 'reveal-in-view', label: '在资源管理器视图中显示', disabled: !isTreeRevealable(path) },
+    {
+      id: 'reveal-in-view',
+      label: '在资源管理器视图中显示',
+      disabled: state.canRevealInView !== undefined ? !state.canRevealInView : !isTreeRevealable(path),
+    },
     {
       id: 'toggle-pinned',
       label: pinned ? '取消固定' : '固定',

@@ -14,9 +14,10 @@ import type { RpcMethod, RpcRequestMap, RpcResult } from '../../shared/rpc.js'
 import { revealInExplorer } from '../fileReveal.js'
 import { statusOfAdd } from '../addToConversation.js'
 import { rpc } from '../rpc.js'
-import { absoluteOf, relativeOf } from '../tabActions.js'
+import { absoluteOf, isAbsolutePath, relativeOf } from '../tabActions.js'
 import { copyText } from '../copyText.js'
 import { clearFileClip, fileClipOf, setFileClip } from '../fileClipboard.js'
+import { treeSuffixWithinRoot, workspaceRootOfTreePath } from '../workspaceTree.js'
 import type { TreeMenuItem } from './contextMenu.js'
 import type { SidebarCtx } from './types.js'
 import type { TreeMenuTarget } from './contextMenu.js'
@@ -55,7 +56,8 @@ const SVN_GROUP_BASE = 7
  * @returns 是否非根
  */
 function hasPath(target: TreeMenuTarget): boolean {
-  return Boolean(target.path)
+  // 工作区文件夹根行不可重命名/删除/剪切/复制（host 端同样有护栏）。
+  return Boolean(target.path) && target.root !== true
 }
 
 /**
@@ -86,6 +88,42 @@ function isFileTarget(target: TreeMenuTarget): boolean {
  */
 function hasCwd(ctx: SidebarCtx): boolean {
   return typeof ctx.cwd === 'string' && ctx.cwd.trim() !== ''
+}
+
+/**
+ * 复制相对路径用：优先相对该文件所属的工作区根；无工作区根信息时回退相对会话 cwd。
+ * @param target 右键目标
+ * @param ctx 面板上下文
+ * @returns 相对路径文案
+ */
+function workspaceRelativeOf(target: TreeMenuTarget, ctx: SidebarCtx): string {
+  const roots = ctx.workspaceRoots?.roots
+  if (Array.isArray(roots) && roots.length) {
+    const abs = absoluteOf(target.path, ctx.cwd)
+    const root = workspaceRootOfTreePath(roots, abs)
+    if (root) {
+      const suffix = treeSuffixWithinRoot(root.path, abs)
+      if (suffix !== null) return suffix
+    }
+  }
+  return relativeOf(target.path, ctx.cwd)
+}
+
+/**
+ * 「在文件夹中查找」的 cwd 相对目录；搜索面板当前只覆盖会话 cwd，
+ * 工作区额外根或根空白区（多根）返回 null 以隐藏该入口。
+ * @param target 右键目标
+ * @param ctx 面板上下文
+ * @returns cwd 相对目录（'' = cwd 根）或 null
+ */
+function searchRelativeOf(target: TreeMenuTarget, ctx: SidebarCtx): string | null {
+  if (!hasCwd(ctx) || !target.path) return null
+  const cwd = String(ctx.cwd).trim().replace(/\\/g, '/').replace(/\/+$/, '')
+  const abs = absoluteOf(target.path, ctx.cwd).replace(/\/+$/, '')
+  // target 恰好等于 cwd（单根空白/根行）时整目录搜索是合法落点。
+  if (cwd && abs.toLowerCase() === cwd.toLowerCase()) return ''
+  const rel = relativeOf(target.path, ctx.cwd)
+  return isAbsolutePath(rel) ? null : rel
 }
 
 /**
@@ -273,7 +311,7 @@ function openGroupItems(): TreeMenuItem[] {
       label: '新建文件…',
       order: ORDER_NEW_FILE,
       group: GROUP_OPEN,
-      visible: (target) => isDirTarget(target),
+      visible: (target) => isDirTarget(target) && Boolean(target.path),
       run: (target, ctx) => { void createTreeEntry(target, ctx, 'file') },
     },
     {
@@ -281,7 +319,7 @@ function openGroupItems(): TreeMenuItem[] {
       label: '新建文件夹',
       order: ORDER_NEW_FOLDER,
       group: GROUP_OPEN,
-      visible: (target) => isDirTarget(target),
+      visible: (target) => isDirTarget(target) && Boolean(target.path),
       run: (target, ctx) => { void createTreeEntry(target, ctx, 'directory') },
     },
   ]
@@ -299,6 +337,7 @@ function revealGroupItems(): TreeMenuItem[] {
       label: '在文件资源管理器中显示',
       order: ORDER_REVEAL,
       group: GROUP_REVEAL,
+      visible: (target) => Boolean(target.path),
       run: (target, ctx) => {
         void revealInExplorer(ctx.sessionId, target.path).then((outcome) => {
           ctx.notify?.(outcome.ok ? '已在文件浏览器中打开' : '打开失败：' + (outcome.error ?? '未知错误'))
@@ -340,8 +379,12 @@ function refGroupItems(): TreeMenuItem[] {
       label: '在文件夹中查找…',
       order: ORDER_FIND,
       group: GROUP_REF,
-      visible: (target, ctx) => isDirTarget(target) && typeof ctx.searchInFolder === 'function',
-      run: (target, ctx) => ctx.searchInFolder?.(target.path),
+      visible: (target, ctx) => isDirTarget(target) && Boolean(target.path)
+        && typeof ctx.searchInFolder === 'function' && searchRelativeOf(target, ctx) !== null,
+      run: (target, ctx) => {
+        const rel = searchRelativeOf(target, ctx)
+        if (rel !== null) ctx.searchInFolder?.(rel)
+      },
     },
   ]
 }
@@ -380,7 +423,7 @@ function clipGroupItems(): TreeMenuItem[] {
       label: '粘贴',
       order: ORDER_PASTE,
       group: GROUP_CLIP,
-      visible: isDirTarget,
+      visible: (target) => isDirTarget(target) && Boolean(target.path),
       disabled: () => fileClipOf() === null,
       run: (target, ctx) => { void pasteInto(target, ctx) },
     },
@@ -409,9 +452,9 @@ function copyPathItems(): TreeMenuItem[] {
       label: '复制相对路径',
       order: ORDER_COPY_REL,
       group: GROUP_COPY_PATH,
-      visible: (target, ctx) => hasPath(target) && hasCwd(ctx),
+      visible: (target, ctx) => hasPath(target) && (hasCwd(ctx) || Boolean(ctx.workspaceRoots?.roots?.length)),
       run: (target, ctx) => {
-        void copyText(relativeOf(target.path, ctx.cwd), '已复制相对路径', (message) => ctx.notify?.(message))
+        void copyText(workspaceRelativeOf(target, ctx), '已复制相对路径', (message) => ctx.notify?.(message))
       },
     },
   ]
