@@ -41,10 +41,12 @@ export function treeAnchorTop(previous: TreeRow[], rows: TreeRow[], top: number)
  * @param entriesOf Directory snapshot lookup; null means unavailable.
  * @param expanded Current directory expansion flags.
  * @param loading Current loading flags.
+ * @param errors Per-directory load failure texts (shown inline under an expanded directory).
  * @returns Complete row model, independent of viewport mounting.
  */
 export function flattenTree(entriesOf: (rel: string) => TreeEntry[] | null,
-  expanded: Record<string, boolean>, loading: Record<string, boolean>): TreeRow[] {
+  expanded: Record<string, boolean>, loading: Record<string, boolean>,
+  errors?: Record<string, string>): TreeRow[] {
   const rows: TreeRow[] = []
   const pending: { rel: string; depth: number; entry?: TreeEntry }[] = [{ rel: '', depth: 0 }]
   while (pending.length) {
@@ -60,8 +62,9 @@ export function flattenTree(entriesOf: (rel: string) => TreeEntry[] | null,
 
     const entries = entriesOf(current.rel)
     if (!entries) {
+      const failure = errors?.[current.rel]
       rows.push({ key: current.rel + ':loading', depth: current.depth,
-        text: loading[current.rel] ? '加载中…' : '无法加载' })
+        text: loading[current.rel] ? '加载中…' : (failure || '无法加载') })
       continue
     }
     // Stack reverses insertion order; push backwards to preserve host sorting.

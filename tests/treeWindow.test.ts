@@ -135,13 +135,16 @@ describe('missing directory recovery', () => {
     render(ctx, host)
     expect(dirError(await settleTree(ctx, host))).toBe('目录不存在')
   })
-  it.each(['权限不足', '不是目录', '读取目录失败'])('preserves non-missing errors and shows their relative path: %s', async (message) => {
+  it.each(['权限不足', '不是目录', '读取目录失败'])('shows non-root errors inline instead of replacing the tree banner: %s', async (message) => {
     vi.mocked(explorerLoad).mockReturnValue({ root: '/workspace', expanded: ['locked'] })
     vi.mocked(rpc).mockImplementation(async (_method, args) => args.path === 'locked'
-      ? { ok: false, error: message } : { ok: true, entries: [] })
+      ? { ok: false, error: message }
+      : { ok: true, entries: [{ name: 'locked', path: 'locked', type: 'directory' }] })
     const { ctx, host } = fixture()
     render(ctx, host)
-    expect(dirError(await settleTree(ctx, host))).toBe(message + '：locked')
+    const output = await settleTree(ctx, host)
+    expect(dirError(output)).toBe('')
+    expect(nodes(output).some((node) => node.props?.className === 'edrv-tree-loading' && node.children.includes(message))).toBe(true)
     await vi.advanceTimersByTimeAsync(300)
     expect(explorerSave).toHaveBeenLastCalledWith('one', { root: '/workspace', expanded: ['locked'] })
   })
@@ -191,6 +194,10 @@ describe('file tree viewport', () => {
     const closed = flattenTree(lookup, {}, {})
     const open = flattenTree(lookup, { dir: true }, { dir: true })
     expect(open[1]).toMatchObject({ depth: 1, text: '加载中…' })
+    const failed = flattenTree(lookup, { dir: true }, {}, { dir: '权限不足' })
+    expect(failed[1]).toMatchObject({ depth: 1, text: '权限不足' })
+    const failedLoading = flattenTree(lookup, { dir: true }, { dir: true }, { dir: '权限不足' })
+    expect(failedLoading[1]).toMatchObject({ text: '加载中…' })
     expect(treeAnchorTop(closed, open, 10 * 24 + 3)).toBe(11 * 24 + 3)
     expect(treeWindow(1, { top: 10000, height: 240 }).top).toBe(0)
     expect(treeRevealTop(open, 'missing', { top: 0, height: 240 })).toBeNull()

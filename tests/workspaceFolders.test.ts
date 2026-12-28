@@ -84,17 +84,20 @@ describe('workspaceFolders helpers', () => {
     const updateEnvironment = vi.fn().mockResolvedValue({})
     const list = { getSnapshot: () => ({ items }), subscribe: () => () => {} }
     const environments = { getSnapshot: () => envs, subscribe: () => () => {} }
+    const realignBlank = vi.fn()
     const bridge = createWorkspaceFoldersBridge({
       list, environments, updateEnvironment,
       checkResources: vi.fn().mockResolvedValue(true),
       unavailableDirectories: { getSnapshot: () => new Set(['/x']), subscribe: () => () => {} },
-    }, () => Promise.resolve('/picked'), 'native')
+    }, () => Promise.resolve('/picked'), 'native', realignBlank)
     expect(bridge).toBeDefined()
     expect(bridge?.list.getSnapshot().items?.[0]?.workspaceId).toBe('w1')
     expect(bridge?.pickerKind).toBe('native')
     await bridge?.updateEnvironment('e1', [dir('/work'), dir('/other')])
     expect(updateEnvironment).toHaveBeenCalledWith('e1', [dir('/work'), dir('/other')])
     await expect(bridge?.pickDirectory?.()).resolves.toBe('/picked')
+    bridge?.realignBlank?.('w1')
+    expect(realignBlank).toHaveBeenCalledWith('w1')
   })
 
   it('解析目录选择器后端标记', () => {

@@ -121,6 +121,8 @@ export function WorkspaceFoldersDialog({ bridge, sessionId, cwd, onClose }: Work
     try {
       await bridge.updateEnvironment(workspace.defaultEnvironmentId, next)
       if (alive.current) setNotice(okMessage)
+      // 与官方「编辑工作区」对话框一致：若当前是空白草稿会话，让它跟随新的主目录。
+      try { bridge.realignBlank?.(workspace.workspaceId) } catch { /* 可选导航提示，不影响已保存的目录 */ }
       return true
     } catch (cause) {
       if (alive.current) setError(workspaceFolderErrorText(cause))

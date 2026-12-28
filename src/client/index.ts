@@ -234,6 +234,10 @@ export async function apply(ctx: any): Promise<void> {
       return ui.pickDirectory()
     },
     pickerBackendKindOf((globalThis as unknown as Record<string, unknown>).__DSH_DIRECTORY_PICKER_BACKEND__),
+    (workspaceId) => {
+      const ui = ctx.get('uiWorkspace') as { realignBlank?: (id: string) => void } | undefined
+      if (ui && typeof ui.realignBlank === 'function') ui.realignBlank(workspaceId)
+    },
   )
   ctx.effect(() => installPlanBridge(ctx, schedule), 'vscode-mode: plan integration')
 

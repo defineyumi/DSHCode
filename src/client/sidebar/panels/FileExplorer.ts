@@ -144,7 +144,7 @@ export function FileExplorer(props) {
   const [dirs, setDirs] = React.useState({}) // rel → 最新条目（本会话内存态）
   const [expanded, setExpanded] = React.useState({})
   const [loading, setLoading] = React.useState({})
-  const [errors, setErrors] = React.useState({}) // rel → 错误文案（仅无任何数据时展示）
+  const [errors, setErrors] = React.useState({}) // rel → 错误文案（根目录失败显示顶部横幅；子目录在展开处内联显示）
   const [menu, setMenu] = React.useState(null) // 右键菜单 { x, y, target }
   const [selected, setSelected] = React.useState(null) // 标题栏新建按钮的落点（最近选中/右键的树条目）
   const [foldersOpen, setFoldersOpen] = React.useState(false) // 工作区文件夹管理弹窗
@@ -407,8 +407,8 @@ export function FileExplorer(props) {
   }, [scope])
 
   /** @private @author ddj 2026年10月22号 @returns Complete expanded model; icon-only updates do not flatten again. */
-  function flatten() { return flattenTree(entriesOf, expanded, loading) }
-  const treeRows = React.useMemo(flatten, [dirs, expanded, loading, scope])
+  function flatten() { return flattenTree(entriesOf, expanded, loading, errors) }
+  const treeRows = React.useMemo(flatten, [dirs, expanded, loading, errors, scope])
   // 选中条目被删除、改名或被折叠祖先隐藏后，工具栏新建回到工作区根目录
   React.useEffect(() => {
     if (!selected || !selected.path) return
@@ -554,15 +554,9 @@ export function FileExplorer(props) {
     void createTreeEntry({ path: targetDir, type: 'directory' }, ctx, kind)
   }
 
-  const errorList = Object.entries(errors)
+  // 顶部横幅只展示根目录的失败；子目录错误（例如展开无权限目录）留在展开处内联显示。
   // 跨端会话缺失：裸错误替换为友好标题 + 详情（重试仍保留，会话在本端可用后即恢复）
-  let rawErrorText = null
-  if (errorList.length) {
-    const [errorRel, message] = errorList[0]
-    rawErrorText = message
-    // 路径只在展示层追加，RPC 业务错误与异常均可定位；兼容已带路径的 host。
-    if (errorRel && !message.endsWith('：' + errorRel)) rawErrorText += '：' + errorRel
-  }
+  const rawErrorText = typeof errors[''] === 'string' && errors[''] ? errors[''] : null
   const sessionMissing = isSessionMissingError(rawErrorText)
   const errorText = rawErrorText === null
     ? null

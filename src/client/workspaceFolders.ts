@@ -53,6 +53,8 @@ export interface WorkspaceFoldersBridge {
   checkResources?(resources: readonly WorkspaceDirectoryResource[]): Promise<unknown>
   pickDirectory?(): Promise<string | null>
   pickerKind?: string
+  /** 目录变更后让当前空白草稿会话跟随新主目录（DSH 官方编辑工作区同款收尾）。 */
+  realignBlank?(workspaceId: string): void
 }
 
 /** 添加文件夹时的输入错误原因。 */
@@ -289,12 +291,14 @@ export function pickerBackendKindOf(value: unknown): string | undefined {
  * @param workspaces 客户端 workspaces 服务（可空）
  * @param pickDirectory 打开目录选择器的回调（可空；调用时才解析 uiWorkspace）
  * @param pickerKind 目录选择器后端类型（可空）
+ * @param realignBlank 目录变更后的空白会话对齐回调（可空）
  * @returns 桥对象；服务能力不满足时 undefined
  */
 export function createWorkspaceFoldersBridge(
   workspaces: unknown,
   pickDirectory?: (() => Promise<string | null>) | null,
   pickerKind?: string | null,
+  realignBlank?: ((workspaceId: string) => void) | null,
 ): WorkspaceFoldersBridge | undefined {
   if (!workspaces || typeof workspaces !== 'object') return undefined
   const service = workspaces as Record<string, unknown>
@@ -324,5 +328,6 @@ export function createWorkspaceFoldersBridge(
     checkResources,
     pickDirectory: typeof pickDirectory === 'function' ? pickDirectory : undefined,
     pickerKind: typeof pickerKind === 'string' && pickerKind ? pickerKind : undefined,
+    realignBlank: typeof realignBlank === 'function' ? realignBlank : undefined,
   }
 }
