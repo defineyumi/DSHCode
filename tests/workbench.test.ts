@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   AGENT_MAX_WIDTH, AGENT_MIN_CENTER, AGENT_MIN_WIDTH, WORKBENCH_ATTR,
-  clampAgentWidth, installWorkbench, maxAgentWidth,
+  clampAgentWidth, hasGlobalMainPanel, installWorkbench, maxAgentWidth,
 } from '../src/client/workbench.js'
 
 /**
@@ -94,6 +94,47 @@ describe('cursor-like workbench marker', () => {
     }
     expect(() => installWorkbench(missing)).not.toThrow()
     expect(doc.attrs.get(WORKBENCH_ATTR)).toBe('1')
+  })
+
+  it('pauses the workbench skin on global main panels and resumes on the Conversation', () => {
+    const doc = stubDocument()
+    useDocument(doc)
+    let activePanelId: string | null = 'plugins'
+    let unsubscribed = false
+    const listeners = new Set<() => void>()
+    const panelInfo = {
+      getSnapshot: () => ({ activePanelId }),
+      subscribe: (listener: () => void) => {
+        listeners.add(listener)
+        return () => {
+          unsubscribed = true
+          listeners.delete(listener)
+        }
+      },
+    }
+    let cleanup: (() => void) | undefined
+    installWorkbench({
+      effect: (fn: () => (() => void)) => { cleanup = fn() },
+      get: (service: string) => service === 'layout' ? { panelInfo } : undefined,
+    })
+    expect(doc.attrs.has(WORKBENCH_ATTR)).toBe(false)
+    activePanelId = null
+    for (const listener of [...listeners]) listener()
+    expect(doc.attrs.get(WORKBENCH_ATTR)).toBe('1')
+    activePanelId = 'plugins'
+    for (const listener of [...listeners]) listener()
+    expect(doc.attrs.has(WORKBENCH_ATTR)).toBe(false)
+    cleanup?.()
+    expect(unsubscribed).toBe(true)
+  })
+
+  it('falls back to the data-global-panel marker when panelInfo is unavailable', () => {
+    const noMarker = { querySelector: () => null }
+    const marker = { querySelector: (selector: string) => selector === '[data-global-panel]' ? {} : null }
+    expect(hasGlobalMainPanel(undefined, noMarker)).toBe(false)
+    expect(hasGlobalMainPanel(undefined, marker)).toBe(true)
+    expect(hasGlobalMainPanel({ getSnapshot: () => ({ activePanelId: null }) }, marker)).toBe(false)
+    expect(hasGlobalMainPanel({ getSnapshot: () => ({ activePanelId: 'plugins' }) }, noMarker)).toBe(true)
   })
 })
 

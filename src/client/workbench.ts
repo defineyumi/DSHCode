@@ -304,21 +304,99 @@ function installAgentResize(): () => void {
   }
 }
 
+/** Minimal panel-info view needed to read DSH's active root main panel. */
+export interface WorkbenchPanelInfo {
+  getSnapshot?: () => { activePanelId?: string | null } | null | undefined
+  subscribe?: (listener: () => void) => unknown
+}
+
+/** Minimal document view needed for the `data-global-panel` fallback. */
+export interface WorkbenchPanelMarkerRoot {
+  querySelector?: (selector: string) => unknown
+}
+
+/**
+ * Whether DSH is showing a root-scoped global main panel instead of the
+ * Conversation (the Plugins page, for example).
+ *
+ * The workbench skin squeezes the official main slot into the Agent column and
+ * hides the official navigation sidebar — that only makes sense while the
+ * Conversation owns the main slot. Global panels need the stock layout: their
+ * own full-width page plus the sidebar as the way back. DSH's layout service
+ * exposes the selected panel through `panelInfo`; the `data-global-panel`
+ * marker on the active main panel is the DOM fallback when the service is not
+ * available yet.
+ * @author ddj 2026年12月29号
+ * @param panelInfo Layout panelInfo source (omit to use the DOM marker).
+ * @param root Document-like object carrying the marker (tests can inject one).
+ * @returns True while a global main panel is selected.
+ */
+export function hasGlobalMainPanel(
+  panelInfo?: WorkbenchPanelInfo | null,
+  root?: WorkbenchPanelMarkerRoot,
+): boolean {
+  try {
+    const snapshot = panelInfo?.getSnapshot?.()
+    if (snapshot && typeof snapshot === 'object' && 'activePanelId' in snapshot) {
+      return snapshot.activePanelId !== null && snapshot.activePanelId !== undefined
+    }
+  } catch {
+    // Fall through to the DOM marker when panelInfo cannot be read.
+  }
+  const doc = root ?? (typeof document === 'undefined' ? undefined : document as unknown as WorkbenchPanelMarkerRoot)
+  if (!doc || typeof doc.querySelector !== 'function') return false
+  return Boolean(doc.querySelector('[data-global-panel]'))
+}
+
 /**
  * Activate the workbench marker, shortcuts and Agent resize handle.
  * Theme is intentionally NOT touched: the workbench follows DSH's active theme
  * (light/dark/system), and the theme toggle in the Agent header is the user's
  * preference entry point.
+ *
+ * The marker is suspended while a root-scoped global main panel (Plugins,
+ * etc.) is active so the official sidebar and full-width panel return; the
+ * watcher restores the workbench as soon as the Conversation is selected again.
  * @param ctx Client root context.
  */
 export function installWorkbench(ctx: any): void {
   if (typeof document === 'undefined') return
   const root = document.documentElement
   ctx.effect(() => {
-    root.setAttribute(WORKBENCH_ATTR, '1')
+    let layout: { panelInfo?: WorkbenchPanelInfo } | undefined
+    try {
+      layout = ctx?.get?.('layout')
+    } catch {
+      layout = undefined
+    }
+    const panelInfo = layout?.panelInfo
+    const applySkin = (): void => {
+      if (hasGlobalMainPanel(panelInfo)) root.removeAttribute(WORKBENCH_ATTR)
+      else root.setAttribute(WORKBENCH_ATTR, '1')
+    }
+    applySkin()
+    let disposePanelWatch: (() => void) | undefined
+    if (panelInfo && typeof panelInfo.subscribe === 'function') {
+      const off = panelInfo.subscribe(applySkin)
+      if (typeof off === 'function') disposePanelWatch = off as () => void
+    } else if (typeof MutationObserver !== 'undefined') {
+      try {
+        const observer = new MutationObserver(applySkin)
+        observer.observe(document.body ?? document.documentElement, {
+          attributes: true,
+          attributeFilter: ['data-global-panel'],
+          childList: true,
+          subtree: true,
+        })
+        disposePanelWatch = () => observer.disconnect()
+      } catch {
+        // 非真实 DOM 环境（单元测试）没有可观察节点：退回单次 DOM 判定。
+      }
+    }
     const offShortcuts = installWorkbenchShortcuts()
     const offResize = installAgentResize()
     return () => {
+      if (typeof disposePanelWatch === 'function') disposePanelWatch()
       root.removeAttribute(WORKBENCH_ATTR)
       offShortcuts()
       offResize()
