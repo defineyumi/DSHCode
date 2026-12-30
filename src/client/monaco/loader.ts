@@ -5,6 +5,7 @@
  * 作者 ddj 2026-08-20
  */
 import { applyOfficial, registerThemes } from './theme.js'
+import { registerExtraLanguages } from './languages.js'
 
 import { appUrl } from '../../shared/appUrl.js'
 
@@ -71,6 +72,14 @@ export const LANG_BY_EXT = {
   json5: 'jsonc', log: 'plaintext', txt: 'plaintext',
   // 代码片段文件按 JSON 高亮（VS Code 同款：.code-snippets 是带注释的 JSON）
   'code-snippets': 'json',
+  // 工程/构建文件，以及 Monaco 自带但需显式映射的常见后缀
+  proto: 'proto',
+  graphql: 'graphql', gql: 'graphql',
+  hcl: 'hcl', tf: 'hcl', tfvars: 'hcl',
+  wgsl: 'wgsl',
+  sol: 'sol',
+  rst: 'restructuredtext',
+  cmake: 'cmake', mk: 'makefile', make: 'makefile',
 }
 
 /**
@@ -82,6 +91,8 @@ export const LANG_BY_EXT = {
 export function langOf(path) {
   const base = String(path || '').split(/[\\/]/).pop() || ''
   if (/^dockerfile$/i.test(base)) return 'dockerfile'
+  if (/^cmakelists(?:\.txt)?$/i.test(base) || /\.cmake\.in$/i.test(base)) return 'cmake'
+  if (/^(?:makefile|gnumakefile|bsdmakefile)(?:\.[a-z0-9]+)?$/i.test(base)) return 'makefile'
   const dot = base.lastIndexOf('.')
   if (dot <= 0) return 'plaintext'
   return LANG_BY_EXT[base.slice(dot + 1).toLowerCase()] ?? 'plaintext'
@@ -180,6 +191,10 @@ export function loadMonaco(onProgress) {
               registerThemes(window.monaco)
               applyOfficial(window.monaco)
             } catch (error) { /* 主题失败不阻塞编辑器 */ }
+            // 额外语言：Monaco basic-languages 不含 CMake / Makefile。
+            try {
+              registerExtraLanguages(window.monaco)
+            } catch (error) { /* 语言增强失败不阻塞编辑器 */ }
             resolve(window.monaco)
           }, (err) => fail(new Error('Monaco 模块加载失败：' + String(err))))
         } catch (error) {

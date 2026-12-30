@@ -9,7 +9,7 @@ import { ST } from '../state/records.js'
 /** 次级按钮内联样式（accept=true 绿色 / false 红色）。 */
 export function btn(accept) {
   return {
-    fontSize: 11,
+    fontSize: 'calc(11px * var(--edrv-ui-scale, 1))',
     padding: '1px 8px',
     border: '1px solid var(--dsw-alias-border-l2,#555)',
     borderRadius: 4,
@@ -25,4 +25,4 @@ export function badgeOf(status) {
 }
 
 /** 等宽字体常量（差异行渲染用）。 */
-export const MONO = { fontFamily: 'var(--ds-font-family-code, ui-monospace, monospace)', fontSize: 12, lineHeight: 1.55 }
+export const MONO = { fontFamily: 'var(--ds-font-family-code, ui-monospace, monospace)', fontSize: 'calc(12px * var(--edrv-ui-scale, 1))', lineHeight: 1.55 }

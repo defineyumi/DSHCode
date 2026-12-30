@@ -232,7 +232,7 @@ html[data-dsh-cursor-workbench] .edrv-view-side {
  * All / Keep All on one row, with one horizontally scrolling chip per file. */
 html[data-dsh-cursor-workbench] .edrv-workbench-review-slot {
   flex: none;
-  padding: 8px 12px;
+  padding: 9px 12px;
   background: var(--dsh-cw-bg);
   border-bottom: 1px solid var(--dsh-cw-line);
   box-sizing: border-box;
@@ -251,14 +251,14 @@ html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc {
   border-radius: 9px !important;
   background: var(--dsh-cw-panel) !important;
   color: var(--dsh-cw-text) !important;
-  font-size: 12px !important;
+  font-size: calc(13px * var(--edrv-ui-scale, 1)) !important;
   box-shadow: var(--dsh-cw-card-shadow);
 }
 html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-head {
   box-sizing: border-box !important;
-  min-height: 38px !important;
-  padding: 3px 8px 3px 11px !important;
-  gap: 8px !important;
+  min-height: 42px !important;
+  padding: 4px 10px 4px 12px !important;
+  gap: 10px !important;
   /* The action group moves to a second row when the center column is narrow
    * (e.g. a split VS Code panel), so Review / Undo All / Keep All stay reachable. */
   flex-wrap: wrap !important;
@@ -270,14 +270,14 @@ html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-head[aria-expan
   border-bottom: 1px solid var(--dsh-cw-line-soft) !important;
 }
 html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-chevron {
-  width: 11px !important;
+  width: 14px !important;
   color: var(--dsh-cw-muted) !important;
-  font-size: 10px !important;
+  font-size: calc(12px * var(--edrv-ui-scale, 1)) !important;
 }
 html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-title {
   flex: 0 0 auto !important;
   color: var(--dsh-cw-text-strong) !important;
-  font-size: 12.5px !important;
+  font-size: calc(14px * var(--edrv-ui-scale, 1)) !important;
   font-weight: 600 !important;
   letter-spacing: 0.01em;
 }
@@ -287,7 +287,7 @@ html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-totals {
   flex: 1 1 auto;
   gap: 5px;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: calc(13px * var(--edrv-ui-scale, 1));
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -303,12 +303,12 @@ html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-actions {
   align-items: center;
 }
 html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-actions > .edrv-sfc-action {
-  height: 26px !important;
-  padding: 0 11px !important;
+  height: 30px !important;
+  padding: 0 13px !important;
   border-radius: 6px !important;
   border: 1px solid transparent !important;
   background: transparent !important;
-  font-size: 11.5px !important;
+  font-size: calc(13px * var(--edrv-ui-scale, 1)) !important;
   font-weight: 600 !important;
   line-height: 1 !important;
 }
@@ -343,11 +343,11 @@ html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-list {
   flex-direction: row !important;
   flex-wrap: nowrap !important;
   align-items: center !important;
-  gap: 6px !important;
+  gap: 8px !important;
   max-height: none !important;
   overflow-x: auto !important;
   overflow-y: hidden !important;
-  padding: 6px 8px 8px !important;
+  padding: 8px 10px 10px !important;
   scrollbar-width: thin;
   scrollbar-color: var(--dsh-cw-scroll-thumb) transparent;
 }
@@ -359,10 +359,10 @@ html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-list::-webkit-s
 html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-row {
   flex: 0 0 auto !important;
   box-sizing: border-box !important;
-  min-height: 26px !important;
-  max-width: 230px;
-  padding: 2px 4px 2px 8px !important;
-  gap: 6px !important;
+  min-height: 32px !important;
+  max-width: 260px;
+  padding: 3px 6px 3px 10px !important;
+  gap: 8px !important;
   border: 1px solid var(--dsh-cw-chip-border) !important;
   border-radius: 6px !important;
   background: var(--dsh-cw-chip-bg) !important;
@@ -374,29 +374,29 @@ html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-row:hover {
 }
 html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-icon {
   color: var(--dsh-cw-icon) !important;
-  font-size: 12px;
+  font-size: calc(13px * var(--edrv-ui-scale, 1));
   line-height: 1;
 }
 html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-name {
   flex: 0 1 auto !important;
-  max-width: 132px;
+  max-width: 150px;
   color: var(--dsh-cw-text) !important;
-  font-size: 11.5px !important;
+  font-size: calc(13px * var(--edrv-ui-scale, 1)) !important;
 }
 html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-stat {
-  gap: 4px !important;
-  font-size: 10.5px !important;
-  line-height: 18px !important;
+  gap: 5px !important;
+  font-size: calc(12px * var(--edrv-ui-scale, 1)) !important;
+  line-height: 20px !important;
 }
 html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-row-actions {
   gap: 0 !important;
   opacity: 1 !important;
 }
 html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-icon-btn {
-  width: 20px !important;
-  height: 20px !important;
+  width: 24px !important;
+  height: 24px !important;
   border-radius: 4px !important;
-  font-size: 12px !important;
+  font-size: calc(14px * var(--edrv-ui-scale, 1)) !important;
 }
 html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-icon-btn:hover:not(:disabled) {
   background: var(--dsh-cw-icon-btn-hover) !important;
@@ -404,7 +404,7 @@ html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-icon-btn:hover:
 html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-notice {
   padding: 0 10px 8px !important;
   color: var(--dsh-cw-muted) !important;
-  font-size: 11px !important;
+  font-size: calc(12px * var(--edrv-ui-scale, 1)) !important;
 }
 html[data-dsh-cursor-workbench] .edrv-workbench-review .edrv-sfc-notice.edrv-sfc-error {
   color: var(--dsh-cw-del) !important;
@@ -452,7 +452,7 @@ html[data-dsh-cursor-workbench] [data-slot="main"] [data-conversation-tabs] butt
   min-height: 28px !important;
   margin: -3px -6px 0 !important;
   padding: 5px 6px 7px !important;
-  font-size: 12.5px !important;
+  font-size: calc(12.5px * var(--edrv-ui-scale, 1)) !important;
 }
 
 /* ── Header controls: official sidebar overlay + light/dark switch ───────── */

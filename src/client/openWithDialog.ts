@@ -27,7 +27,7 @@ function OpenWithCard({ openers, onPick, onCancel }) {
       onClick: () => onPick(opener),
     },
       React.createElement('span', null, opener.label),
-      opener.description ? React.createElement('span', { style: { fontSize: 12, opacity: 0.7 } }, opener.description) : null)),
+      opener.description ? React.createElement('span', { style: { fontSize: 'calc(12px * var(--edrv-ui-scale, 1))', opacity: 0.7 } }, opener.description) : null)),
     React.createElement('div', { className: 'vsm-mcp-dialog-actions' },
       React.createElement('button', { onClick: onCancel }, '取消')))
 }

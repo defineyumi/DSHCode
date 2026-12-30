@@ -129,7 +129,7 @@ export function DiffLauncher(props) {
         const open = archivePath === entryKey
         let detailEl = null
         if (open) {
-          if (archiveDetail === null) detailEl = React.createElement('div', { style: { padding: 8, fontSize: 11, color: 'var(--dsw-alias-label-tertiary,#888)' } }, '加载中…')
+          if (archiveDetail === null) detailEl = React.createElement('div', { style: { padding: 8, fontSize: 'calc(11px * var(--edrv-ui-scale, 1))', color: 'var(--dsw-alias-label-tertiary,#888)' } }, '加载中…')
           else {
             const batches = archiveDetail.filter((b) => b.path === e.path && b.batch === e.batch)
             detailEl = batches.map((b) => (Array.isArray(b.records) ? b.records : []).map((rec) => {
@@ -144,7 +144,7 @@ export function DiffLauncher(props) {
               }
               const sm = rec.summary || { accepted: 0, rejected: 0, pending: 0, superseded: false }
               return React.createElement('div', { key: rec.callId, style: { padding: '5px 8px', borderTop: '1px solid var(--dsw-alias-border-l1,#333)' } },
-                React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 11, marginBottom: 2 } },
+                React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 'calc(11px * var(--edrv-ui-scale, 1))', marginBottom: 2 } },
                   React.createElement('span', { style: { color: 'var(--dsw-alias-label-primary,#ddd)', fontWeight: 600 } },
                     rec.toolName === 'remote_ssh_write' ? (rec.create ? '远端新建' : '远端写入')
                       : rec.toolName === 'write' ? (rec.create ? '新建' : '写入') : '编辑'),
@@ -152,18 +152,18 @@ export function DiffLauncher(props) {
                   React.createElement('span', { style: { color: 'var(--dsw-alias-state-error-primary,#d9534f)' } }, '拒绝 ' + sm.rejected),
                   (rec.superseded ? React.createElement('span', { style: { color: 'var(--dsw-alias-state-warn-primary,#b7791f)' } }, '被覆盖') : null),
                   React.createElement('span', { style: { color: 'var(--dsw-alias-label-tertiary,#888)' } }, new Date(rec.at).toLocaleTimeString())),
-                React.createElement('pre', { style: { margin: 0, whiteSpace: 'pre', fontFamily: MONO.fontFamily, fontSize: 11, lineHeight: 1.5, overflowX: 'auto' } }, lines.map((ln, i) => React.createElement('div', { key: i, style: { background: ln.k === 'old' ? 'rgba(239,68,68,.10)' : ln.k === 'new' ? 'rgba(34,197,94,.10)' : 'transparent', color: ln.k === 'old' ? 'var(--dsw-alias-state-error-primary,#d9534f)' : ln.k === 'new' ? 'var(--dsw-alias-state-success-primary,#2e9e44)' : 'var(--dsw-alias-label-tertiary,#888)' } }, (ln.k === 'old' ? '- ' : ln.k === 'new' ? '+ ' : '') + ln.t)))
+                React.createElement('pre', { style: { margin: 0, whiteSpace: 'pre', fontFamily: MONO.fontFamily, fontSize: 'calc(11px * var(--edrv-ui-scale, 1))', lineHeight: 1.5, overflowX: 'auto' } }, lines.map((ln, i) => React.createElement('div', { key: i, style: { background: ln.k === 'old' ? 'rgba(239,68,68,.10)' : ln.k === 'new' ? 'rgba(34,197,94,.10)' : 'transparent', color: ln.k === 'old' ? 'var(--dsw-alias-state-error-primary,#d9534f)' : ln.k === 'new' ? 'var(--dsw-alias-state-success-primary,#2e9e44)' : 'var(--dsw-alias-label-tertiary,#888)' } }, (ln.k === 'old' ? '- ' : ln.k === 'new' ? '+ ' : '') + ln.t)))
               )
             }))
           }
         }
         return React.createElement('div', { key: entryKey, style: { border: '1px solid var(--dsw-alias-border-l1,#333)', borderRadius: 8, overflow: 'hidden' } },
           React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: '6px 8px', background: 'var(--dsw-alias-bg-layer-1,transparent)', cursor: 'pointer', flexWrap: 'wrap' }, onClick: () => { if (open) { detailRef.current++; setArchivePath(null); setArchiveDetail(null) } else { setArchivePath(entryKey); loadArchiveDetail(e.path, e.batch) } } },
-            React.createElement('span', { style: { flex: 1, fontSize: 12, color: 'var(--dsw-alias-label-primary,#ddd)', wordBreak: 'break-all' } }, e.displayPath ?? e.path),
-            (e.batch != null ? React.createElement('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary,#888)' } }, '批次 ' + e.batch) : null),
-            (e.reason ? React.createElement('span', { style: { fontSize: 11, color: 'var(--dsw-alias-state-warn-primary,#b7791f)' } }, e.reason) : null),
-            React.createElement('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary,#888)' } }, new Date(e.at).toLocaleString()),
-            React.createElement('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary,#888)' } }, '采纳 ' + e.summary.accepted + ' · 拒绝 ' + e.summary.rejected + (e.summary.superseded ? ' · 覆盖 ' + e.summary.superseded : '')),
+            React.createElement('span', { style: { flex: 1, fontSize: 'calc(12px * var(--edrv-ui-scale, 1))', color: 'var(--dsw-alias-label-primary,#ddd)', wordBreak: 'break-all' } }, e.displayPath ?? e.path),
+            (e.batch != null ? React.createElement('span', { style: { fontSize: 'calc(11px * var(--edrv-ui-scale, 1))', color: 'var(--dsw-alias-label-tertiary,#888)' } }, '批次 ' + e.batch) : null),
+            (e.reason ? React.createElement('span', { style: { fontSize: 'calc(11px * var(--edrv-ui-scale, 1))', color: 'var(--dsw-alias-state-warn-primary,#b7791f)' } }, e.reason) : null),
+            React.createElement('span', { style: { fontSize: 'calc(11px * var(--edrv-ui-scale, 1))', color: 'var(--dsw-alias-label-tertiary,#888)' } }, new Date(e.at).toLocaleString()),
+            React.createElement('span', { style: { fontSize: 'calc(11px * var(--edrv-ui-scale, 1))', color: 'var(--dsw-alias-label-tertiary,#888)' } }, '采纳 ' + e.summary.accepted + ' · 拒绝 ' + e.summary.rejected + (e.summary.superseded ? ' · 覆盖 ' + e.summary.superseded : '')),
             React.createElement('button', { onClick: (ev) => {
               ev.stopPropagation()
               if (e.batch == null) return
@@ -189,13 +189,13 @@ export function DiffLauncher(props) {
 
   return React.createElement('div', { className: 'edrv-launch', 'data-edrv-launch': '1' },
     React.createElement('div', { className: 'edrv-launch-head' },
-      React.createElement('span', { style: { fontSize: 12, fontWeight: 600, color: 'var(--dsw-alias-label-primary,#eee)', marginRight: 4 } }, '差异'),
+      React.createElement('span', { style: { fontSize: 'calc(12px * var(--edrv-ui-scale, 1))', fontWeight: 600, color: 'var(--dsw-alias-label-primary,#eee)', marginRight: 4 } }, '差异'),
       React.createElement('button', { className: 'edrv-launch-tab' + (tab === 'pending' ? ' on' : ''), onClick: () => setTab('pending') }, '待处理' + (sum.totalFiles ? ' (' + sum.totalFiles + ')' : '')),
       React.createElement('button', { className: 'edrv-launch-tab' + (tab === 'archive' ? ' on' : ''), onClick: () => setTab('archive') }, '归档'),
       React.createElement('button', { className: 'edrv-launch-tab' + (source === 'official' ? ' on' : ''), onClick: () => setSource('official') }, '官方净差异'),
       React.createElement('button', { className: 'edrv-launch-tab' + (source === 'legacy' ? ' on' : ''), onClick: () => setSource('legacy') }, '旧工具记录'),
       React.createElement('span', { style: { flex: 1 } }),
-      (error ? React.createElement('span', { style: { fontSize: 11, color: 'var(--dsw-alias-state-error-primary,#d9534f)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '40%' } }, '错误：' + String(error)) : null),
+      (error ? React.createElement('span', { style: { fontSize: 'calc(11px * var(--edrv-ui-scale, 1))', color: 'var(--dsw-alias-state-error-primary,#d9534f)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '40%' } }, '错误：' + String(error)) : null),
       React.createElement('button', { onClick: onClose, style: btn(false) }, '✕ 关闭')),
     React.createElement('div', { className: 'edrv-launch-body' }, body))
 }

@@ -306,6 +306,7 @@ export function EditorView(props) {
   const svgTextRef = React.useRef(new Set()) // 强制以文本打开的 SVG 路径集合（toggleSvgText 维护）
   const mdPreviewRef = React.useRef(new Set()) // 处于预览态的 Markdown 路径集合（toggleMdPreview 维护；不持久化）
   const [pdfBytes, setPdfBytes] = React.useState(null) // 当前 PDF tab 的原始字节（null=加载中/非 PDF）
+  const [pdfHost, setPdfHost] = React.useState(null) // 当前挂载的 PDF 外壳节点（ref 就绪后触发挂载效应重跑）
   const pdfB64CacheRef = React.useRef(new Map()) // path → base64（tab 切回免重读；FIFO 上限防内存膨胀）
   const pdfCtlRef = React.useRef(new Map()) // path → PDF 面板控制器（mount 产出，关闭/卸载销毁）
   const pdfHostRef = React.useRef(null) // PDF 面板外壳 div（命令式控制器接管）
@@ -328,6 +329,8 @@ export function EditorView(props) {
   const [cursor, setCursor] = React.useState('')
   const [hoverAct, setHoverAct] = React.useState(null) // { region, top } 编辑区 hover 差异块的 Keep/Undo 浮层
   const [selectionBar, setSelectionBar] = React.useState(null) // { x,y,startLine,endLine } 选中代码后的悬浮“添加到对话”
+  const selectionBarNodeRef = React.useRef(null) // 选区操作条 DOM：滚动时直接隐藏/恢复，免每帧 React 更新
+  const selectionScrollTimerRef = React.useRef(0)
   const [inlineEdit, setInlineEdit] = React.useState(null)
   const [diffIdx, setDiffIdx] = React.useState(0) // 当前文件内差异位置（x/x 显示）
   const [fileIdx, setFileIdx] = React.useState(0) // 全局差异文件位置（x/x 文件 显示）
@@ -1406,11 +1409,30 @@ export function EditorView(props) {
   })
 
   React.useEffect(() => {
-    const publishLsp = (servers) => setLspServers(Array.isArray(servers) ? servers : [])
+    // 状态未变化时不 setState：否则每 1.5s 都会让整个 EditorView 重渲染一次。
+    let signature = ''
+    const publishLsp = (servers) => {
+      const list = Array.isArray(servers) ? servers : []
+      const nextSignature = JSON.stringify(list)
+      if (nextSignature === signature) return
+      signature = nextSignature
+      setLspServers(list)
+    }
     const unsubscribe = onLspProgress(publishLsp)
-    void refreshStatus(true).then(publishLsp)
-    const timer = setInterval(() => { void refreshStatus(true).then(publishLsp) }, 1500)
-    return () => { unsubscribe(); clearInterval(timer) }
+    let timer = 0
+    let cancelled = false
+    const tick = async () => {
+      const servers = await refreshStatus(true).catch(() => null)
+      if (cancelled) return
+      publishLsp(servers)
+      const busy = Array.isArray(servers) && servers.some((server) => {
+        const phase = String(server?.phase || '')
+        return phase !== '' && phase !== 'ready' && phase !== 'unavailable' && phase !== 'stopped' && phase !== 'idle'
+      })
+      if (!cancelled) timer = window.setTimeout(tick, busy ? 1500 : 5000)
+    }
+    void tick()
+    return () => { cancelled = true; unsubscribe(); clearTimeout(timer) }
   }, [sessionId])
 
   // LSP 会话：EditorView 持有权威 sessionId，直接写入 lspClient 并广播。
@@ -2318,12 +2340,13 @@ export function EditorView(props) {
     if (!node) { node = document.createElement('div'); node.className = 'edrv-pdf-host'; pdfNodes.current.set(path, node) }
     return node
   }
-  const ensurePdfHost = (node) => {
-    if (!node || !active) { pdfHostRef.current = null; return }
+  const ensurePdfHost = React.useCallback((node) => {
+    if (!node || !active) { pdfHostRef.current = null; setPdfHost(null); return }
     const stable = pdfNode(active)
     node.appendChild(stable)
     pdfHostRef.current = stable
-  }
+    setPdfHost(stable)
+  }, [active])
 
   // PDF 面板装配：控制器挂进外壳 div，切换 tab/卸载即销毁（重开重挂，base64 缓存兜底秒切）
   React.useEffect(() => {
@@ -2355,7 +2378,7 @@ export function EditorView(props) {
       mounting = false
       // The document owns this controller. Reparenting/focus changes must retain unsaved annotations.
     }
-  }, [isPdfActive, pdfBytes, active, receiptLoad?.sequence])
+  }, [isPdfActive, pdfBytes, active, receiptLoad?.sequence, pdfHost])
 
   // 行内差异自绘（decorations / view zones / minus overlay）→ diffRenderer
   // ⚠️ 依赖含 mdPreviewing：切回源码时编辑器实例被重建（见上方 model 同步 effect 的说明），
@@ -2379,6 +2402,7 @@ export function EditorView(props) {
     hideReferencesOverlay()
     // 跳转目标高亮的计时器随卸载清理（装饰随编辑器 dispose 一并消失）
     if (navFlashTimerRef.current) { clearTimeout(navFlashTimerRef.current); navFlashTimerRef.current = null }
+    if (selectionScrollTimerRef.current) { window.clearTimeout(selectionScrollTimerRef.current); selectionScrollTimerRef.current = 0 }
     navFlashRef.current = []
     disposeEditor()
     // model 不在此销毁：跨挂载缓存按作用域存活（modelCache 切作用域时统一释放）
@@ -2458,7 +2482,28 @@ export function EditorView(props) {
       selKey.set(!!(s && (s.startLineNumber !== s.endLineNumber || s.startColumn !== s.endColumn)))
       syncSelectionBar()
     })
-    ed.onDidScrollChange(() => syncSelectionBar())
+    ed.onDidScrollChange(() => {
+      const selection = ed.getSelection?.()
+      const hasSelection = !!selection && (selection.startLineNumber !== selection.endLineNumber || selection.startColumn !== selection.endColumn)
+      const node = selectionBarNodeRef.current
+      if (!hasSelection) {
+        if (node) node.removeAttribute('data-scrolling')
+        return
+      }
+      // 持选区滚动期间直接隐藏 DOM（不 setState）；停下 180ms 后同步位置。
+      // 即使操作条已随选区滚出视口被卸载，也继续按“选区仍存在”调度，
+      // 这样滚回选区时能重新出现。
+      if (node) node.setAttribute('data-scrolling', '1')
+      if (selectionScrollTimerRef.current) window.clearTimeout(selectionScrollTimerRef.current)
+      selectionScrollTimerRef.current = window.setTimeout(() => {
+        selectionScrollTimerRef.current = 0
+        syncSelectionBar()
+        window.requestAnimationFrame(() => {
+          const current = selectionBarNodeRef.current
+          if (current) current.removeAttribute('data-scrolling')
+        })
+      }, 180)
+    })
     ed.addAction({
       id: 'edrv.addFileRef', label: '添加文件到对话', contextMenuGroupId: '1_edrv',
       precondition: 'editorTextFocus',
@@ -4068,7 +4113,7 @@ export function EditorView(props) {
       className: 'edrv-diskbar',
       style: {
         display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0,
-        padding: '4px 8px', fontSize: '12px',
+        padding: '4px 8px', fontSize: 'calc(12px * var(--edrv-ui-scale, 1))',
         background: 'var(--dsw-alias-bg-layer-1, rgba(255,193,7,.12))',
         borderBottom: '1px solid var(--dsw-alias-border-l1, rgba(255,193,7,.35))',
       },
@@ -4136,17 +4181,17 @@ export function EditorView(props) {
   } else if (monacoErr) {
     body = React.createElement('div', { className: 'edrv-empty' },
       React.createElement('div', null, 'Monaco 编辑器加载失败：' + String(monacoErr)),
-      React.createElement('div', { style: { fontSize: 11 } }, '请确认插件包 assets/vendor/monaco 完整（/edrv/vendor 路由可达）'),
+      React.createElement('div', { style: { fontSize: 'calc(11px * var(--edrv-ui-scale, 1))' } }, '请确认插件包 assets/vendor/monaco 完整（/edrv/vendor 路由可达）'),
       React.createElement('button', { className: 'edrv-pill edrv-pill-ghost', onClick: () => { setMonacoErr(null); setLoadStage({ progress: 0, message: '准备重试 Monaco…' }) } }, '重试'))
   } else if (!active) {
     body = React.createElement('div', { className: 'edrv-empty' },
       React.createElement('div', null, '暂无打开的文件'),
-      React.createElement('div', { style: { fontSize: 12 } }, (quickOpenChord ? '按 ' + quickOpenChord + ' 快速打开工作区文件' : '从左侧资源管理器打开工作区文件') + '；' + (showCommandsChord ? showCommandsChord + ' 打开命令栏；' : '') + 'agent 修改文件后顶部会出现差异角标'))
+      React.createElement('div', { style: { fontSize: 'calc(12px * var(--edrv-ui-scale, 1))' } }, (quickOpenChord ? '按 ' + quickOpenChord + ' 快速打开工作区文件' : '从左侧资源管理器打开工作区文件') + '；' + (showCommandsChord ? showCommandsChord + ' 打开命令栏；' : '') + 'agent 修改文件后顶部会出现差异角标'))
   } else if (content === null && loadError && isSessionMissingError(loadError)) {
     // 跨端会话缺失：终态提示而非加载失败卡死（会话仅在一端激活，本端 RPC 均被拒）
     body = React.createElement('div', { className: 'edrv-empty edrv-loading', 'aria-live': 'polite' },
       React.createElement('div', { className: 'edrv-loading-title' }, sessionMissingTitle()),
-      React.createElement('div', { style: { fontSize: 12, maxWidth: 420, lineHeight: 1.6 } }, sessionMissingDetail()),
+      React.createElement('div', { style: { fontSize: 'calc(12px * var(--edrv-ui-scale, 1))', maxWidth: 420, lineHeight: 1.6 } }, sessionMissingDetail()),
       React.createElement('button', { className: 'edrv-pill edrv-pill-ghost', onClick: () => {
         setLoadError(null)
         setContent(null)
@@ -4158,7 +4203,7 @@ export function EditorView(props) {
     // Orphan/renamed history: the tab points at a path that no longer exists.
     body = React.createElement('div', { className: 'edrv-empty edrv-loading', 'aria-live': 'polite' },
       React.createElement('div', { className: 'edrv-loading-title' }, '文件已不存在'),
-      React.createElement('div', { style: { fontSize: 12, maxWidth: 420, lineHeight: 1.6 } },
+      React.createElement('div', { style: { fontSize: 'calc(12px * var(--edrv-ui-scale, 1))', maxWidth: 420, lineHeight: 1.6 } },
         '该页签可能是已删除、已重命名或已卸载插件留下的历史记录。可以关闭页签；待审记录仍在输入框文件卡中，可 Keep 清除。'),
       React.createElement('button', {
         className: 'edrv-pill edrv-pill-ghost',
@@ -4515,6 +4560,7 @@ export function EditorView(props) {
 
   const selectionActions = selectionBar
     ? React.createElement('div', {
+        ref: selectionBarNodeRef,
         className: 'edrv-selection-actions',
         style: { left: selectionBar.x, top: selectionBar.y },
         onMouseDown: (event) => event.preventDefault(),

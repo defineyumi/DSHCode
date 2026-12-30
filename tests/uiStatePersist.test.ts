@@ -239,6 +239,8 @@ describe('isGlobalKey', () => {
     expect(isGlobalKey('edrv.debug')).toBe(true)
     expect(isGlobalKey('edrv.side-hint-dismissed')).toBe(true)
     expect(isGlobalKey('edrv.ws-fold.v1.')).toBe(true)
+    expect(isGlobalKey('edrv.uiScale')).toBe(true)
+    expect(isGlobalKey('edrv.codeFontSize')).toBe(true)
     expect(isGlobalKey('edrv.editor.v3.ws:d:/a')).toBe(false)
     expect(isGlobalKey('edrv.cache.viewstate.v1.ws:d:/a')).toBe(false)
   })

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  AGENT_MAX_WIDTH, AGENT_MIN_CENTER, AGENT_MIN_WIDTH, WORKBENCH_ATTR,
+  AGENT_MIN_CENTER, AGENT_MIN_WIDTH, WORKBENCH_ATTR,
   clampAgentWidth, hasGlobalMainPanel, installWorkbench, maxAgentWidth,
 } from '../src/client/workbench.js'
 
@@ -139,10 +139,11 @@ describe('cursor-like workbench marker', () => {
 })
 
 describe('Agent column width math', () => {
-  it('keeps a minimum editor width at wide viewports but caps the Agent column', () => {
-    expect(maxAgentWidth(1800, 345)).toBe(AGENT_MAX_WIDTH)
+  it('keeps a minimum editor width and lets the Agent column use the remaining room on wide viewports', () => {
+    expect(maxAgentWidth(1800, 345)).toBe(1075)
     expect(maxAgentWidth(1440, 345)).toBe(715)
-    expect(maxAgentWidth(1440, 50)).toBe(760)
+    expect(maxAgentWidth(1440, 50)).toBe(1010)
+    expect(maxAgentWidth(2560, 300)).toBe(1880)
   })
 
   it('never returns less than the minimum Agent width on cramped windows', () => {
@@ -152,7 +153,8 @@ describe('Agent column width math', () => {
   })
 
   it('clamps dragged values on both sides for the current geometry', () => {
-    expect(clampAgentWidth(1000, 1800, 345)).toBe(760)
+    expect(clampAgentWidth(1000, 1800, 345)).toBe(1000)
+    expect(clampAgentWidth(1200, 1800, 345)).toBe(1075)
     expect(clampAgentWidth(1000, 1440, 345)).toBe(715)
     expect(clampAgentWidth(100, 1800, 345)).toBe(AGENT_MIN_WIDTH)
     expect(clampAgentWidth(500, 1024, 345)).toBe(299)
@@ -162,9 +164,11 @@ describe('Agent column width math', () => {
     expect(clampAgentWidth(Number.NaN, 1800, 345)).toBe(AGENT_MIN_WIDTH)
   })
 
-  it('keeps the configured minimum editor reserve and agent bounds coherent', () => {
+  it('reserves the configured minimum editor width instead of a fixed Agent cap', () => {
     expect(AGENT_MIN_CENTER).toBeGreaterThan(0)
-    expect(AGENT_MAX_WIDTH).toBeGreaterThanOrEqual(AGENT_MIN_WIDTH)
+    const viewport = 2400
+    const explorer = 300
+    expect(maxAgentWidth(viewport, explorer)).toBe(viewport - explorer - AGENT_MIN_CENTER)
   })
 })
 

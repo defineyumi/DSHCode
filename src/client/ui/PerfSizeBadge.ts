@@ -51,7 +51,7 @@ export function PerfSizeBadge(props) {
   const color = size >= HARD ? '#dc2626' : size >= SOFT ? '#d97706' : 'var(--dsw-text-3,#6b7280)'
   const tip = '当前会话已持久化 ' + label + '（启动回放约放大 10×，占内存）。过大建议 /compact 或新开会话。'
   return React.createElement('span', {
-    style: { display: 'inline-flex', alignItems: 'center', height: 30, padding: '0 8px', fontSize: 11, color, borderRadius: 6, cursor: 'default', whiteSpace: 'nowrap', gap: 4, lineHeight: '30px' },
+    style: { display: 'inline-flex', alignItems: 'center', height: 30, padding: '0 8px', fontSize: 'calc(11px * var(--edrv-ui-scale, 1))', color, borderRadius: 6, cursor: 'default', whiteSpace: 'nowrap', gap: 4, lineHeight: '30px' },
     title: tip,
   }, '会话 ' + label)
 }

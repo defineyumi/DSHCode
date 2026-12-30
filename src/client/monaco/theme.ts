@@ -9,6 +9,7 @@
 
 import { diffThemeColorsOf } from '../../shared/diffAppearance.js'
 import { getActiveDiffAppearance } from '../diffAppearance.js'
+import { readCodeFontSize } from '../fontSettings.js'
 
 export const EDRV_DARK = 'edrv-dark'
 export const EDRV_LIGHT = 'edrv-light'
@@ -294,15 +295,87 @@ const COLOR_TOKEN_MAP = [
 /** 已应用的官方主题序号（模块级计数，保证主题 id 每次唯一）。 */
 let officialSeq = 0
 
-/** @public @author ddj 2026年10月23号
- * Read the host content font on editor creation, preserving the original line density.
- * @returns Monaco font options; invalid or unavailable CSS falls back to 16px.
+/**
+ * 读取官方正文/代码字号（DSH 主题服务写在 body.style 的 `--dsh-content-font-size`）。
+ * 非法或缺失时回落 16px，保持旧行为。
+ * @author ddj 2026年10月23号
+ * @returns 官方字号与按原行密度折算的行高
  */
-export function editorFont(): { fontSize: number; lineHeight: number } {
+export function officialEditorFont(): { fontSize: number; lineHeight: number } {
   const raw = readCssVar('--dsh-content-font-size') ?? ''
   const parsed = /^\d+(?:\.\d+)?px$/i.test(raw) ? Number(raw.slice(0, -2)) : NaN
   const fontSize = Number.isFinite(parsed) && parsed > 0 ? parsed : 16
   return { fontSize, lineHeight: Math.round(fontSize * 21 / 16) }
+}
+
+/**
+ * 当前生效的编辑器字号：DSHCode 的代码字号覆盖优先，未设置时跟随官方字号。
+ * 新编辑器创建时调用；设置变更后由 applyEditorFontToDom 刷新已挂载实例。
+ * @public @author ddj 2026年10月23号 / 2026年12月30号
+ * @returns Monaco font options; invalid or unavailable CSS falls back to 16px.
+ */
+export function editorFont(): { fontSize: number; lineHeight: number } {
+  const custom = readCodeFontSize()
+  if (custom !== null) return { fontSize: custom, lineHeight: Math.round(custom * 21 / 16) }
+  return officialEditorFont()
+}
+
+/** 并排差异编辑器实例（不在 monaco.editor.getEditors() 列表中，需单独登记以刷新字号）。 */
+const diffEditors = new Set<unknown>()
+
+/**
+ * 登记一个 DSHCode 并排差异编辑器；返回注销函数（视图卸载时调用）。
+ * @author ddj 2026年12月30号
+ * @param editor Monaco 差异编辑器实例
+ * @returns 注销函数
+ */
+export function registerDiffEditor(editor: unknown): () => void {
+  diffEditors.add(editor)
+  return () => { diffEditors.delete(editor) }
+}
+
+/**
+ * 把当前字号应用到所有位于 DSHCode 编辑区内的 Monaco 编辑器（主编辑器、passive
+ * 编辑器与已登记的并排差异编辑器）。只更新字号/行高选项，不重建模型。
+ * 非本插件的官方编辑器不受影响（按 DOM 是否在 `[data-edrv-view]` 内过滤）。
+ * @author ddj 2026年12月30号
+ * @returns 更新的编辑器数量（诊断/测试用）
+ */
+export function applyEditorFontToDom(): number {
+  let updated = 0
+  try {
+    const options = editorFont()
+    const monaco = typeof window !== 'undefined' ? (window as any).monaco : undefined
+    const editors = monaco?.editor?.getEditors?.() ?? []
+    for (const editor of editors) {
+      try {
+        const node = editor?.getDomNode?.()
+        if (!node || typeof node.closest !== 'function' || !node.closest('[data-edrv-view]')) continue
+        editor.updateOptions(options)
+        updated += 1
+      } catch {
+        /* 已销毁或布局暂不可用的实例跳过 */
+      }
+    }
+    for (const editor of Array.from(diffEditors)) {
+      try {
+        const original = (editor as any)?.getOriginalEditor?.()
+        const modified = (editor as any)?.getModifiedEditor?.()
+        if (original && modified) {
+          original.updateOptions(options)
+          modified.updateOptions(options)
+        } else {
+          (editor as any).updateOptions(options)
+        }
+        updated += 1
+      } catch {
+        diffEditors.delete(editor)
+      }
+    }
+  } catch {
+    /* 字号刷新失败不影响编辑 */
+  }
+  return updated
 }
 
 /**

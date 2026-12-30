@@ -76,6 +76,9 @@ export function loadPdfjs() {
         'document.querySelector("script[data-edrv-pdfjs-loader]")?.dispatchEvent(new Event("edrv-pdfjs-ready"));'
       s.dataset.edrvPdfjsLoader = '1'
       s.onload = boot
+      // Inline module scripts do not fire a load event. The module dispatches
+      // edrv-pdfjs-ready once both imports finish; resolve from that event too.
+      s.addEventListener('edrv-pdfjs-ready', boot, { once: true })
       s.onerror = () => fail(new Error('pdf.js loader 脚本加载失败（检查 assets/vendor/pdfjs 完整 / /edrv/vendor 路由可达）'))
       document.head.appendChild(s)
     })

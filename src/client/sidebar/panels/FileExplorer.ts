@@ -39,6 +39,24 @@ const FILE_CHANGE_DEBOUNCE_MS = 400
 /** 兼容 host 返回裸文案或附带路径的缺失目录错误。 */
 const MISSING_DIR_PREFIX = '目录不存在'
 
+/**
+ * 比较两次目录列表（顺序即树行顺序）。仅比较显示相关字段，避免后台跟随
+ * 命中相同列表时仍触发 setDirs 与整棵展开树的 React 重渲染。
+ * @param a 旧列表
+ * @param b 新列表
+ * @returns 内容与顺序完全一致
+ */
+function sameTreeEntries(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i]
+    const right = b[i]
+    if (!left || !right) return false
+    if (left.name !== right.name || left.path !== right.path || left.type !== right.type || left.size !== right.size) return false
+  }
+  return true
+}
+
 // --region 行图标（官方原语：目录文件夹图标 + 文件类型图标；缺失时回落纯文本）
 
 /**
@@ -236,13 +254,16 @@ export function FileExplorer(props) {
   const loadDir = (dir, opts) => {
     const force = opts?.force === true
     const doPrefetch = opts?.prefetch === true
+    // 10s 后台跟随静默刷新已加载目录：不切 loading 态、不重复渲染相同列表。
+    const silent = opts?.silent === true && !!entriesOf(dir)
     if (!force && loadingRef.current[dir]) return
     const tokens = tokensRef.current
     const token = (tokens[dir] || 0) + 1
     tokens[dir] = token
     loadingRef.current = Object.assign({}, loadingRef.current, { [dir]: true })
-    setLoading((prev) => Object.assign({}, prev, { [dir]: true }))
+    if (!silent) setLoading((prev) => Object.assign({}, prev, { [dir]: true }))
     setErrors((prev) => {
+      if (!(dir in prev)) return prev
       const next = Object.assign({}, prev)
       delete next[dir]
       return next
@@ -252,7 +273,11 @@ export function FileExplorer(props) {
     rpc('edrv.listDir', args).then((res) => {
       if (scopeRef.current !== scope || tokensRef.current !== tokens || tokens[dir] !== token) return
       if (res && res.ok && Array.isArray(res.entries)) {
-        setDirs((prev) => Object.assign({}, prev, { [dir]: res.entries }))
+        setDirs((prev) => {
+          const current = prev[dir]
+          if (current && sameTreeEntries(current, res.entries)) return prev
+          return Object.assign({}, prev, { [dir]: res.entries })
+        })
         entriesCachePut(scope, dir, res.entries)
         if (doPrefetch) prefetchDirs(dir, res.entries)
       } else if (!entriesOf(dir)) {
@@ -272,7 +297,15 @@ export function FileExplorer(props) {
       }
     }).finally(() => {
       if (scopeRef.current !== scope || tokensRef.current !== tokens || tokens[dir] !== token) return
+      if (silent) {
+        // 静默轮询未改 React loading 态，仅清理内存中的在途守卫。
+        const next = Object.assign({}, loadingRef.current)
+        delete next[dir]
+        loadingRef.current = next
+        return
+      }
       setLoading((prev) => {
+        if (!(dir in prev)) return prev
         const next = Object.assign({}, prev)
         delete next[dir]
         return next
@@ -516,7 +549,7 @@ export function FileExplorer(props) {
       for (const dir of Object.keys(expandedRef.current)) {
         if (expandedRef.current[dir] === true) targets.add(dir)
       }
-      for (const dir of targets) loadDirRef.current?.(dir, {})
+      for (const dir of targets) loadDirRef.current?.(dir, { silent: true })
     }, FOLLOW_INTERVAL_MS)
     return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps

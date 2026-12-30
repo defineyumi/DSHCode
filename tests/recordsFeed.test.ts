@@ -169,6 +169,24 @@ describe('recordsFeed 共享订阅', () => {
     expect(ticks).toBe(1)
   })
 
+  it('内容相同的轮询结果不重复通知订阅者', async () => {
+    rpcMock.mockImplementation(() => Promise.resolve({ ok: true, records: [rec()] }))
+    const seen: number[] = []
+    const off = feed.subscribeRecords('s1', () => { seen.push(1) })
+    await flush()
+    expect(seen).toHaveLength(1)
+
+    await vi.advanceTimersByTimeAsync(feed.FEED_INTERVAL_MS)
+    await flush()
+    expect(seen).toHaveLength(1)
+
+    rpcMock.mockImplementation(() => Promise.resolve({ ok: true, records: [rec({ callId: 'c2' })] }))
+    await vi.advanceTimersByTimeAsync(feed.FEED_INTERVAL_MS)
+    await flush()
+    expect(seen).toHaveLength(2)
+    off()
+  })
+
   it('一个订阅者抛错不影响其他订阅者', async () => {
     const seen: number[] = []
     const off1 = feed.subscribeRecords('s1', () => {

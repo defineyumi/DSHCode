@@ -17,7 +17,7 @@
  */
 import React from 'react'
 import { langOf } from '../monaco/loader.js'
-import { themeNameOf } from '../monaco/theme.js'
+import { editorFont, registerDiffEditor, themeNameOf } from '../monaco/theme.js'
 
 /**
  * 构造 model URI（对齐 EditorView.getModel 的 edrv URI 约定；路径剥前导斜杠防四斜杠）。
@@ -124,8 +124,8 @@ export function diffOptsOf(themeName, viewOpts) {
     automaticLayout: true,
     renderOverviewRuler: true,
     wordWrap: 'off',
-    fontSize: 13,
-    lineHeight: 20,
+    // 字号跟随 DSHCode 代码字号设置（缺省跟随官方正文字号）
+    ...editorFont(),
     padding: { top: 6 },
     // W1-1 视图开关：行尾空白忽略 + 折叠未变更区（对象缺省字段回落 Monaco 内建默认值）
     ignoreTrimWhitespace: !viewOpts || viewOpts.trimWhitespace !== false,
@@ -156,10 +156,12 @@ export function mountSideBySide(props) {
   const leftModel = modelFor(monaco, uriOf(scheme, path, 'left'), leftText, language, created)
   const rightModel = modelFor(monaco, uriOf(scheme, path, 'right'), rightText, language, created)
   const diff = monaco.editor.createDiffEditor(host, diffOptsOf(themeNameOf(), viewOpts))
+  const unregisterFont = registerDiffEditor(diff)
   diff.setModel({ original: leftModel, modified: rightModel })
   return {
     diff,
     dispose: () => {
+      unregisterFont()
       try { diff.dispose() } catch (error) { /* 已随宿主卸载 */ }
       for (const model of created) {
         try { model.dispose() } catch (error) { /* 已被其他持有者销毁 */ }

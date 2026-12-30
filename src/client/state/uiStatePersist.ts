@@ -16,6 +16,7 @@
 import { CACHE_KEY } from '../paths.js'
 import { dbg, rpc } from '../rpc.js'
 import { readSessionScope } from '../sessionScope.js'
+import { CODE_FONT_SIZE_KEY, UI_SCALE_KEY } from '../fontSettings.js'
 
 // --region 常量
 /** 参与镜像的键前缀（只拦插件自己的键，不碰其他插件的 localStorage）。 */
@@ -26,8 +27,8 @@ export const FLUSH_DEBOUNCE_MS = 400
 export const SEEDED_KEY = 'edrv.uistate.v1.seeded'
 /** 水合完成事件名（换 origin 回填后广播，供界面重跑恢复逻辑）。 */
 export const READY_EVENT = 'edrv:ui-state-ready'
-/** 全局键（不随工作区变化，落用户级镜像文件）。 */
-const GLOBAL_EXACT = ['edrv.debug', CACHE_KEY.sideHint]
+/** 全局键（不随工作区变化，落用户级镜像文件）。字号偏好是用户级设置，跨工作区沿用。 */
+const GLOBAL_EXACT = ['edrv.debug', CACHE_KEY.sideHint, UI_SCALE_KEY, CODE_FONT_SIZE_KEY]
 /** 全局键前缀（不随工作区变化）。 */
 const GLOBAL_PREFIX = [CACHE_KEY.workspaceFold]
 /** 单次上送的字节上限（host 单文件上限 512KB；分批避免个别超大键拖垮整批）。 */

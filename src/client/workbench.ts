@@ -21,21 +21,21 @@ const AGENT_WIDTH_KEY = 'dsh-cursorlike.workbench.agentWidth.v1'
 
 /** Smallest Agent column the drag handle allows. */
 export const AGENT_MIN_WIDTH = 280
-/** Largest Agent column the drag handle allows. */
-export const AGENT_MAX_WIDTH = 760
 /** Minimum space kept for the center editor while sizing the Agent column. */
 export const AGENT_MIN_CENTER = 380
 
 /**
  * Compute the largest Agent width that still leaves AGENT_MIN_CENTER for the
- * editor. The explorer may consume most of a narrow window, so the result is
- * never below AGENT_MIN_WIDTH (the center simply keeps what is left).
+ * editor. There is no fixed upper bound: wider windows let the Agent column grow
+ * further, while the center editor always keeps its reserve. The explorer may
+ * consume most of a narrow window, so the result is never below AGENT_MIN_WIDTH
+ * (the center simply keeps what is left).
  * @param viewport Viewport/frame width in px.
  * @param explorerWidth Current DeepSeek Harness Code explorer width in px.
  * @returns Maximum Agent width in px.
  */
 export function maxAgentWidth(viewport: number, explorerWidth: number): number {
-  return Math.max(AGENT_MIN_WIDTH, Math.min(AGENT_MAX_WIDTH, Math.floor(viewport - explorerWidth - AGENT_MIN_CENTER)))
+  return Math.max(AGENT_MIN_WIDTH, Math.floor(viewport - explorerWidth - AGENT_MIN_CENTER))
 }
 
 /**

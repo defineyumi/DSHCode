@@ -15,6 +15,10 @@ const L10N_STUB = {
   get: async (key) => key,
   translate: async () => {},
   getDirection: () => 'ltr',
+  pause: () => {},
+  resume: () => {},
+  pauseObserving: () => {},
+  resumeObserving: () => {},
 }
 
 /**

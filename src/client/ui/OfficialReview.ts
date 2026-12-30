@@ -81,7 +81,7 @@ function PatchDetail(props: { sessionId: string; detail: ReviewDetail; onChanged
     h('p', null, capability.reason),
     diff.kind === 'text' ? h('div', null,
       h('div', null, `${diff.before ? '原文件存在' : '原文件不存在'} / ${diff.after ? '结果文件存在' : '结果文件不存在'}${diff.coarse ? ' · 粗粒度比较' : ''}`),
-      h('pre', { style: { overflow: 'auto', maxHeight: 400, fontSize: 11, lineHeight: 1.6 }, 'aria-label': '官方历史差异（只读）' },
+      h('pre', { style: { overflow: 'auto', maxHeight: 400, fontSize: 'calc(11px * var(--edrv-ui-scale, 1))', lineHeight: 1.6 }, 'aria-label': '官方历史差异（只读）' },
         diff.hunks.map((chunk, index) => h('div', { key: index },
           h('div', null, `@@ -${chunk.oldStart},${chunk.oldLines} +${chunk.newStart},${chunk.newLines} @@`),
           chunk.lines.map((line, position) => h('div', { key: position, style: { background: line.startsWith('+') ? 'light-dark(#e5f5e8, #173522)' : line.startsWith('-') ? 'light-dark(#fce9e9, #452323)' : undefined } }, line)))))

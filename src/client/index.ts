@@ -22,7 +22,8 @@ import { McpSettings } from './ui/McpSettings.js'
 import { PluginDetailSection } from './ui/PluginDetailSection.js'
 import { rpc } from './rpc.js'
 import { loadMonaco } from './monaco/loader.js'
-import { observeScheme, schemeOfSnapshot, syncDiffCssVariables } from './monaco/theme.js'
+import { applyEditorFontToDom, observeScheme, schemeOfSnapshot, syncDiffCssVariables } from './monaco/theme.js'
+import { FONT_CHANGE_EVENT, applyStoredUiScale, readCodeFontSize } from './fontSettings.js'
 import { setActiveDiffAppearance } from './diffAppearance.js'
 import { createFileOpenerRegistry, scanSidebar, officialSidebarOpener, shouldClaimFiles, AUTO_OPEN_TOOL, type FileOpenContext } from './fileOpeners.js'
 import type { FileOpenerRegistry } from './fileOpeners.js'
@@ -137,7 +138,51 @@ function setupCommands(ctx: any): CommandBridge {
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function apply(ctx: any): Promise<void> {
-  const schedule = (fn: () => void, ms: number) => ctx.timeout(fn, ms)
+  /**
+   * 延时调度。HMR/卸载期间旧组件仍可能调用 schedule（此时 ctx 已失活）；
+   * 直接 ctx.timeout 会抛 "cannot create effect on inactive context"，进而让
+   * rightbar 等 slot entry 崩溃、工作台消失。失活时改为空取消器并放弃回调。
+   */
+  const schedule = (fn: () => void, ms: number) => {
+    try {
+      return ctx.timeout(fn, ms)
+    } catch {
+      return () => {}
+    }
+  }
+  // 启动即应用 DSHCode 界面字号（CSS 变量），避免首屏按 100% 渲染后再跳变。
+  applyStoredUiScale()
+  // DSHCode 字号设置：设置页写入后即时应用界面字号与代码字号；界面状态镜像
+  // 回填（换 origin/重启）后再应用一次；“跟随官方”时代码字号持续观察官方写在
+  // body.style 上的 --dsh-content-font-size，官方字号变化时同步刷新本插件编辑器。
+  ctx.effect(() => {
+    const applyAll = (): void => {
+      applyStoredUiScale()
+      applyEditorFontToDom()
+    }
+    applyAll()
+    const offReady = onUiStateReady(applyAll)
+    window.addEventListener(FONT_CHANGE_EVENT, applyAll)
+    window.addEventListener('edrv:theme-change', applyAll)
+    let observer: MutationObserver | null = null
+    try {
+      if (typeof MutationObserver === 'function' && document.body) {
+        observer = new MutationObserver(() => {
+          if (readCodeFontSize() === null) applyEditorFontToDom()
+        })
+        observer.observe(document.body, { attributes: true, attributeFilter: ['style'] })
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
+      }
+    } catch {
+      /* 观察失败不影响字号设置 */
+    }
+    return () => {
+      offReady()
+      window.removeEventListener(FONT_CHANGE_EVENT, applyAll)
+      window.removeEventListener('edrv:theme-change', applyAll)
+      observer?.disconnect()
+    }
+  }, 'vscode-mode: font settings')
   // Whole-client Cursor workbench: dark palette + [explorer|editor] | Agent layout.
   installWorkbench(ctx)
   // 固定浏览器/桌面 App 窗口标题：始终显示 DeepSeek Harness Code，不随当前会话名变化

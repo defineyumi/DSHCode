@@ -7,6 +7,8 @@
 import { fetchDiagnostics } from './lspClient.js'
 
 const OWNER = 'edrv-lsp'
+/** 最近一次写入的 marker 签名：轮询结果未变时跳过 setModelMarkers，避免每 1.5s 重绘诊断装饰。 */
+const lastMarkers = new WeakMap()
 
 function severityOf(monaco, severity) {
   const enumValue = monaco.MarkerSeverity || {}
@@ -47,11 +49,15 @@ export async function refreshDiagnostics(monaco, model, path) {
     if (tags.length) marker.tags = tags
     markers.push(marker)
   }
+  const signature = JSON.stringify(markers)
+  if (lastMarkers.get(model) === signature) return
+  lastMarkers.set(model, signature)
   monaco.editor.setModelMarkers(model, OWNER, markers)
 }
 
 /** Clear all diagnostics owned by this plugin for a model. */
 export function clearDiagnostics(monaco, model) {
   if (!monaco || !model || model.isDisposed?.()) return
+  lastMarkers.delete(model)
   monaco.editor.setModelMarkers(model, OWNER, [])
 }

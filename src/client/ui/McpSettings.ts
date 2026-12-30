@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * dsh-cursorlike client — 设置页（编辑器 / 差异外观 / AI 补全 / 语言服务器 / 性能优化 / 兼容性）。
+ * dsh-cursorlike client — 设置页（编辑器 / 字号 / 差异外观 / AI 补全 / 语言服务器 / 性能优化 / 兼容性）。
  * MCP 与系统集成已移出本插件。
  * 作者 ddj 2026年10月27号
  */
@@ -14,6 +14,7 @@ import { AiSettings } from './AiSettings.js'
 import { LspSettings } from './LspSettings.js'
 import { PerfSettings } from './PerfSettings.js'
 import { DiffAppearanceSettings } from './DiffAppearanceSettings.js'
+import { FontSettings } from './FontSettings.js'
 
 /** 编辑器设置：自动保存 + 页签上限 + 侧边栏宽度。 */
 function EditorSettings() {
@@ -151,7 +152,7 @@ function CompatSection({ getSummary }) {
   )
 }
 
-/** 设置页入口：编辑器 / 差异外观 / AI 补全 / 语言服务器 / 性能优化 / 兼容性。 */
+/** 设置页入口：编辑器 / 字号 / 差异外观 / AI 补全 / 语言服务器 / 性能优化 / 兼容性。 */
 export function McpSettings(props: {
   openerRegistry?: unknown
   getMcpSession?: () => unknown
@@ -166,6 +167,7 @@ export function McpSettings(props: {
         React.createElement('p', null, 'Cursor 式编码工作台设置。'))),
     React.createElement('nav', { className: 'vsm-mcp-tabs' },
       React.createElement('button', { className: tab === 'editor' ? 'active' : '', onClick: () => setTab('editor') }, '编辑器'),
+      React.createElement('button', { className: tab === 'font' ? 'active' : '', onClick: () => setTab('font') }, '字号'),
       React.createElement('button', { className: tab === 'appearance' ? 'active' : '', onClick: () => setTab('appearance') }, '差异外观'),
       React.createElement('button', { className: tab === 'ai' ? 'active' : '', onClick: () => setTab('ai') }, 'AI 补全'),
       React.createElement('button', { className: tab === 'lsp' ? 'active' : '', onClick: () => setTab('lsp') }, '语言服务器'),
@@ -173,10 +175,11 @@ export function McpSettings(props: {
       React.createElement('button', { className: tab === 'compat' ? 'active' : '', onClick: () => setTab('compat') }, '兼容性')),
     React.createElement('div', { className: 'vsm-mcp-body' },
       tab === 'editor' ? React.createElement(EditorSettings)
-        : tab === 'appearance' ? React.createElement(DiffAppearanceSettings)
-          : tab === 'ai' ? React.createElement(AiSettings)
-            : tab === 'lsp' ? React.createElement(LspSettings)
-              : tab === 'perf' ? React.createElement(PerfSettings)
-                : React.createElement(CompatSection, { getSummary: props.compatSummary })),
+        : tab === 'font' ? React.createElement(FontSettings)
+          : tab === 'appearance' ? React.createElement(DiffAppearanceSettings)
+            : tab === 'ai' ? React.createElement(AiSettings)
+              : tab === 'lsp' ? React.createElement(LspSettings)
+                : tab === 'perf' ? React.createElement(PerfSettings)
+                  : React.createElement(CompatSection, { getSummary: props.compatSummary })),
   )
 }

@@ -55,7 +55,7 @@ function entryOf(sessionId: string): FeedEntry {
 }
 
 /**
- * 把最新记录分发给订阅者（快照相等时也分发，交由消费方自行比对）。
+ * 把最新记录分发给订阅者（仅当快照内容变化时由 refreshFeed 调用）。
  * @author ddj 2026年10月19号
  * @param entry 订阅槽位
  */
@@ -89,8 +89,13 @@ export function refreshFeed(sessionId: string, skipStale = false): Promise<void>
     .then((res) => {
       if (current !== entry.seq) return
       if (!res || !res.ok || !Array.isArray(res.records)) return
-      entry.records = res.records as RecordView[]
-      notifyRecords(entry)
+      const next = res.records as RecordView[]
+      const previous = entry.records
+      // 轮询每次都返回新 JSON 对象；内容相同要保留旧快照并停止通知，
+      // 否则 5s 心跳会让 EditorView/差异徽章/浮动审查条反复重渲染。
+      const unchanged = previous !== null && JSON.stringify(previous) === JSON.stringify(next)
+      entry.records = unchanged ? previous : next
+      if (!unchanged) notifyRecords(entry)
     })
     .catch((e) => {
       // 拉取失败保留上一次快照，等下一轮心跳重试；同时把错误交给关心者（EditorView 报错条）。
