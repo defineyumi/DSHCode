@@ -47,14 +47,15 @@ function reportStatus(text) {
  * 设置当前会话（切换会话时清理旧文档跟踪由 host 端 session/disposed 兜底）。
  * @author ddj 2026年08月27号
  * @param id 会话 id
+ * @param force 是否绕过状态缓存强制刷新（会话切换时为 true；同会话重复通知仍被短路）
  */
-export function setLspSession(id) {
+export function setLspSession(id, force = false) {
   if (sessionId === id) return
   for (const timer of syncTimers.values()) clearTimeout(timer)
   syncTimers.clear()
   docVersions.clear()
   sessionId = id
-  void refreshStatus()
+  void refreshStatus(force)
 }
 
 /**

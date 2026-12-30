@@ -47,10 +47,13 @@ export function setupLsp(monaco) {
   }
 }
 
-/** 会话切换：更新 host 侧文档归属 + 刷新状态。 */
+/**
+ * 会话切换：更新 host 侧文档归属 + 强制刷新状态。
+ * 作用域订阅在运行中会话更新会话列表时会反复回调；同一会话由 setLspSession 短路，
+ * 只有真正切换会话才强制请求 edrv.lsp.status（避免无变化通知造成每秒多次 RPC）。
+ */
 export function setSession(sessionId) {
-  setLspSession(sessionId)
-  void refreshStatus(true)
+  setLspSession(sessionId, true)
 }
 
 /** 编辑器卸载时清理浮动面板。 */
