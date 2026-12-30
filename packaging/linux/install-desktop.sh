@@ -19,6 +19,7 @@ ELECTRON_OVERRIDE_FILE="$DATA_HOME/dsh-desktop/electron-path"
 for required in \
   "$REPO_DIR/packaging/linux/dsh-desktop" \
   "$APP_SOURCE_DIR/main.cjs" \
+  "$APP_SOURCE_DIR/preload.cjs" \
   "$APP_SOURCE_DIR/package.json" \
   "$APP_SOURCE_DIR/icon.png"; do
   [ -f "$required" ] || { echo "找不到 $required" >&2; exit 1; }
@@ -27,7 +28,7 @@ done
 install -d "$BIN_DIR" "$APPLICATIONS_DIR" "$ICON_DIR" "$DESKTOP_APP_DIR"
 install -m 755 "$REPO_DIR/packaging/linux/dsh-desktop" "$BIN_DIR/dsh-desktop"
 install -m 644 "$APP_SOURCE_DIR/icon.png" "$ICON_PATH"
-install -m 644 "$APP_SOURCE_DIR/main.cjs" "$APP_SOURCE_DIR/package.json" "$APP_SOURCE_DIR/icon.png" "$DESKTOP_APP_DIR/"
+install -m 644 "$APP_SOURCE_DIR/main.cjs" "$APP_SOURCE_DIR/preload.cjs" "$APP_SOURCE_DIR/package.json" "$APP_SOURCE_DIR/icon.png" "$DESKTOP_APP_DIR/"
 
 # 尽量从本机 Electron 缓存安装运行时（npm 缓存的 electron-v*-linux-*.zip）；
 # 也可通过安装时的 DSH_DESKTOP_ELECTRON 指定已有 Electron。

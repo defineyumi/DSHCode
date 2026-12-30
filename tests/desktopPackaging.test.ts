@@ -31,6 +31,25 @@ describe('Linux Electron desktop packaging', () => {
     expect(installer).toContain('install_electron_runtime')
   })
 
+  it('桌面壳隐藏系统标题栏，注入跟随主题的 DSHCode 标题栏并保留原生窗口按钮', () => {
+    const main = textOf('../packaging/linux/electron-app/main.cjs')
+    const preload = textOf('../packaging/linux/electron-app/preload.cjs')
+    const installer = textOf('../packaging/linux/install-desktop.sh')
+    expect(main).toContain("titleBarStyle: 'hidden'")
+    expect(main).toContain('titleBarOverlay:')
+    expect(main).toContain("preload: path.join(__dirname, 'preload.cjs')")
+    expect(main).toContain('dsh-desktop:titlebar-theme')
+    expect(main).toContain('dsh-desktop:window-drag-start')
+    expect(preload).toContain("TITLEBAR_ID = 'dsh-desktop-titlebar'")
+    expect(preload).toContain("PRODUCT_NAME = 'DeepSeek Harness Code'")
+    expect(preload).toContain('dsh-desktop:titlebar-icon')
+    expect(preload).toContain('dsh-desktop:window-drag-start')
+    expect(preload).toContain('dsh-desktop:window-toggle-maximize')
+    expect(preload).toContain('dsh-cw-panel')
+    expect(installer).toContain('install -m 644 "$APP_SOURCE_DIR/main.cjs" "$APP_SOURCE_DIR/preload.cjs"')
+    expect(installer).toContain('"$APP_SOURCE_DIR/preload.cjs"')
+  })
+
   it('启动器优先 Electron 独立窗口并保留浏览器退化路径；图标是有效 PNG', () => {
     const launcher = textOf('../packaging/linux/dsh-desktop')
     expect(launcher).toContain('launch_electron_window')

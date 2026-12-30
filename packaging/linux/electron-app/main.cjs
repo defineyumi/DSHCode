@@ -13,7 +13,7 @@
  */
 'use strict'
 
-const { app, BrowserWindow, Menu, dialog, nativeTheme, shell } = require('electron')
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, shell } = require('electron')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -22,6 +22,14 @@ const path = require('node:path')
 const APP_ID = 'dsh-desktop'
 const APP_NAME = 'DeepSeek Harness Code'
 const DESKTOP_NAME = 'dsh-desktop.desktop'
+/** 自绘标题栏高度；必须与 preload.cjs 注入的标题栏和 Window Controls Overlay 保持一致。 */
+const TITLEBAR_HEIGHT = 36
+/** 原生窗口按钮的兜底配色；页面加载后 preload 会回传实际主题色。 */
+const TITLEBAR_FALLBACK = {
+  dark: { color: '#0f1116', symbolColor: '#cbd2dd' },
+  light: { color: '#ffffff', symbolColor: '#344155' },
+}
+const APP_ICON_PATH = path.join(__dirname, 'icon.png')
 
 app.setName(APP_ID)
 if (typeof app.setDesktopName === 'function') app.setDesktopName(DESKTOP_NAME)
@@ -91,6 +99,147 @@ let currentUrl = null
 let appOrigin = null
 /** @type {string} 启动时使用的 URL 文件路径（供二次启动重新读取）。 */
 const urlFile = argOf(process.argv, '--url-file') || process.env.DSH_DESKTOP_URL_FILE || defaultUrlFile()
+/** 首次显示前等待自绘标题栏注入完成的窗口状态。 */
+const chromeStates = new Map()
+/** 正在进行的自绘标题栏拖动；只保存当前窗口的一次拖动。 */
+let windowDrag = null
+
+/** @returns {string} 应用图标 data URL（供 preload 标题栏使用；缓存结果）。 */
+function appIconDataUrl() {
+  if (appIconDataUrl.cached !== undefined) return appIconDataUrl.cached
+  try {
+    appIconDataUrl.cached = 'data:image/png;base64,' + fs.readFileSync(APP_ICON_PATH).toString('base64')
+  } catch {
+    appIconDataUrl.cached = ''
+  }
+  return appIconDataUrl.cached
+}
+appIconDataUrl.cached = undefined
+
+/**
+ * 在标题栏注入后显示窗口；标题栏未就绪时等待，最多由 ready-to-show 的兜底计时器放行。
+ * @param win {BrowserWindow}
+ * @param state {{readyToShow:boolean,chromeReady:boolean,shown:boolean,timedOut:boolean,fallbackTimer:ReturnType<typeof setTimeout>|null}}
+ */
+function showWindowIfReady(win, state) {
+  if (state.shown || !state.readyToShow || win.isDestroyed()) return
+  if (!state.chromeReady && !state.timedOut) return
+  state.shown = true
+  if (state.fallbackTimer) {
+    clearTimeout(state.fallbackTimer)
+    state.fallbackTimer = null
+  }
+  win.maximize()
+  win.show()
+}
+
+/** @param win {BrowserWindow} preload 通知标题栏已注入。 */
+function markWindowChromeReady(win) {
+  const state = chromeStates.get(win)
+  if (!state) return
+  state.chromeReady = true
+  showWindowIfReady(win, state)
+}
+
+/**
+ * 安装自绘标题栏相关 IPC：标题栏图标、配色、拖动与双击最大化。
+ * 标题栏拖动由 preload 的 pointer 事件驱动；主进程只按光标偏移移动窗口，
+ * 不依赖 Linux 下不可用的 `-webkit-app-region: drag`。
+ */
+function installWindowChromeIpc() {
+  ipcMain.handle('dsh-desktop:titlebar-icon', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win || win !== mainWindow) return ''
+    return appIconDataUrl()
+  })
+
+  ipcMain.on('dsh-desktop:titlebar-ready', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win || win !== mainWindow) return
+    markWindowChromeReady(win)
+  })
+
+  ipcMain.on('dsh-desktop:titlebar-theme', (event, payload) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win || win !== mainWindow || win.isDestroyed()) return
+    const color = typeof payload?.color === 'string' ? payload.color.trim() : ''
+    const symbolColor = typeof payload?.symbolColor === 'string' ? payload.symbolColor.trim() : ''
+    if (!color || !symbolColor || color.length > 64 || symbolColor.length > 64) return
+    try {
+      win.setTitleBarOverlay({ color, symbolColor, height: TITLEBAR_HEIGHT })
+    } catch {
+      /* 旧 Electron 或平台不支持时忽略，自绘标题栏仍正常工作 */
+    }
+    markWindowChromeReady(win)
+  })
+
+  ipcMain.on('dsh-desktop:window-drag-start', (event, payload) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win || win !== mainWindow || win.isDestroyed()) return
+    const screenX = Number(payload?.screenX)
+    const screenY = Number(payload?.screenY)
+    if (!Number.isFinite(screenX) || !Number.isFinite(screenY)) return
+    const localX = Number(payload?.localX)
+    const localY = Number(payload?.localY)
+    const contentWidth = Number(payload?.contentWidth)
+    const bounds = win.getBounds()
+    windowDrag = {
+      win,
+      pointerStart: { x: screenX, y: screenY },
+      windowStart: { x: bounds.x, y: bounds.y },
+      wasMaximized: win.isMaximized(),
+      localX: Number.isFinite(localX) ? localX : 0,
+      localY: Number.isFinite(localY) ? localY : TITLEBAR_HEIGHT / 2,
+      contentWidth: Number.isFinite(contentWidth) && contentWidth > 0 ? contentWidth : bounds.width,
+    }
+  })
+
+  ipcMain.on('dsh-desktop:window-drag-move', (event, payload) => {
+    const drag = windowDrag
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!drag || !win || win !== drag.win || win !== mainWindow || win.isDestroyed()) return
+    const screenX = Number(payload?.screenX)
+    const screenY = Number(payload?.screenY)
+    if (!Number.isFinite(screenX) || !Number.isFinite(screenY)) return
+    const dx = Math.round(screenX - drag.pointerStart.x)
+    const dy = Math.round(screenY - drag.pointerStart.y)
+    if (drag.wasMaximized) {
+      if (Math.abs(dx) + Math.abs(dy) < 4) return
+      const normal = win.getNormalBounds()
+      const bounds = win.getBounds()
+      const content = win.getContentBounds()
+      const frameX = content.x - bounds.x
+      const frameY = content.y - bounds.y
+      // 拖动最大化窗口时先还原；保持指针落在还原后标题栏的相对位置。
+      const fraction = Math.min(1, Math.max(0, drag.localX / Math.max(1, drag.contentWidth)))
+      const localX = fraction * normal.width
+      win.unmaximize()
+      win.setBounds({
+        x: Math.round(screenX - localX - frameX),
+        y: Math.round(screenY - drag.localY - frameY),
+        width: normal.width,
+        height: normal.height,
+      })
+      const next = win.getBounds()
+      drag.wasMaximized = false
+      drag.pointerStart = { x: screenX, y: screenY }
+      drag.windowStart = { x: next.x, y: next.y }
+      return
+    }
+    win.setPosition(Math.round(drag.windowStart.x + dx), Math.round(drag.windowStart.y + dy))
+  })
+
+  ipcMain.on('dsh-desktop:window-drag-end', () => {
+    windowDrag = null
+  })
+
+  ipcMain.on('dsh-desktop:window-toggle-maximize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win || win !== mainWindow || win.isDestroyed() || win.isFullScreen()) return
+    if (win.isMaximized()) win.unmaximize()
+    else win.maximize()
+  })
+}
 
 /**
  * 判断 URL 是否属于当前 DSH 应用。
@@ -125,9 +274,19 @@ function errorPageHtml(target, detail) {
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>${escapeHtml(APP_NAME)}</title>
 <style>
-  :root { color-scheme: light dark; }
+  :root {
+    color-scheme: light dark;
+    --dsh-cw-panel: #ffffff;
+    --dsh-cw-text: #344155;
+    --dsh-cw-line: #dde3eb;
+    --dsw-font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f5f7f6; color: #1f2933; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-  @media (prefers-color-scheme: dark) { body { background: #161b19; color: #e6ece9; } a { color: #7fe0b8; } }
+  @media (prefers-color-scheme: dark) {
+    :root { --dsh-cw-panel: #0f1116; --dsh-cw-text: #cbd2dd; --dsh-cw-line: #1c212a; }
+    body { background: #161b19; color: #e6ece9; }
+    a { color: #7fe0b8; }
+  }
   main { max-width: 560px; padding: 32px; }
   h1 { font-size: 22px; font-weight: 600; margin: 0 0 12px; }
   p { line-height: 1.6; color: #5b6770; }
@@ -165,7 +324,7 @@ function loadAppUrl(url) {
  * @returns {BrowserWindow}
  */
 function createWindow() {
-  const iconPath = path.join(__dirname, 'icon.png')
+  const overlay = nativeTheme.shouldUseDarkColors ? TITLEBAR_FALLBACK.dark : TITLEBAR_FALLBACK.light
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -173,19 +332,38 @@ function createWindow() {
     minHeight: 560,
     show: false,
     title: APP_NAME,
-    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    icon: fs.existsSync(APP_ICON_PATH) ? APP_ICON_PATH : undefined,
+    // 隐藏系统标题栏，页面内自绘标题栏；原生最小化/最大化/关闭按钮由 Window Controls Overlay 保留。
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: overlay.color, symbolColor: overlay.symbolColor, height: TITLEBAR_HEIGHT },
     autoHideMenuBar: true,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#161b19' : '#ffffff',
     webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
     },
   })
+  const chromeState = {
+    readyToShow: false,
+    chromeReady: false,
+    shown: false,
+    timedOut: false,
+    /** @type {ReturnType<typeof setTimeout> | null} */
+    fallbackTimer: null,
+  }
+  chromeStates.set(win, chromeState)
   win.once('ready-to-show', () => {
-    win.maximize()
-    win.show()
+    chromeState.readyToShow = true
+    // 正常情况下 preload 已注入标题栏；异常时最多等待 1.2 秒后仍然显示窗口。
+    chromeState.fallbackTimer = setTimeout(() => {
+      chromeState.fallbackTimer = null
+      chromeState.timedOut = true
+      showWindowIfReady(win, chromeState)
+    }, 1200)
+    showWindowIfReady(win, chromeState)
   })
 
   // 页面内 target=_blank / window.open：同源在当前窗口打开，外部链接交给系统浏览器。
@@ -210,6 +388,9 @@ function createWindow() {
     void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(errorPageHtml(target, detail))).catch(() => {})
   })
   win.on('closed', () => {
+    if (chromeState.fallbackTimer) clearTimeout(chromeState.fallbackTimer)
+    chromeStates.delete(win)
+    if (windowDrag && windowDrag.win === win) windowDrag = null
     mainWindow = null
   })
   return win
@@ -289,6 +470,7 @@ if (!gotLock) {
     if (typeof app.setAboutPanelOptions === 'function') {
       app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion() })
     }
+    installWindowChromeIpc()
     installMenu()
     const url = initialUrl()
     if (!url) {
