@@ -182,3 +182,11 @@ describe('sidebar overlay outside click', () => {
     expect(source).not.toMatch(/addEventListener\('pointerdown',\s*onPointerDown/)
   })
 })
+
+describe('sidebar overlay under the custom desktop titlebar', () => {
+  it('starts below the injected titlebar height and subtracts it from the drawer height', () => {
+    const css = readFileSync(new URL('../src/client/styles/workbench.css', import.meta.url), 'utf8')
+    expect(css).toContain('top: var(--dsh-desktop-titlebar-height, 0px) !important;')
+    expect(css).toContain('height: calc(100vh - var(--dsh-desktop-titlebar-height, 0px)) !important;')
+  })
+})

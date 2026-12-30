@@ -504,13 +504,15 @@ html[data-dsh-cursor-workbench][data-dsh-cursor-nav="open"] [data-slot="root"] >
 html[data-dsh-cursor-workbench][data-dsh-cursor-nav="open"] [data-slot="root"] > div > div:has([data-slot="sidebar"]) {
   display: block !important;
   position: fixed !important;
-  top: 0 !important;
+  /* 桌面壳自绘标题栏会注入 --dsh-desktop-titlebar-height；导航抽屉从标题栏下方开始，
+   * 避免标题栏盖住侧栏顶部品牌与新建会话区域。网页端无该变量时保持从视口顶部开始。 */
+  top: var(--dsh-desktop-titlebar-height, 0px) !important;
   bottom: 0 !important;
   left: auto !important;
   right: var(--dsh-cw-agent-width) !important;
   width: min(304px, calc(100vw - var(--dsh-cw-agent-width))) !important;
   min-width: 0 !important;
-  height: 100vh !important;
+  height: calc(100vh - var(--dsh-desktop-titlebar-height, 0px)) !important;
   z-index: 80 !important;
   background: var(--dsh-cw-panel) !important;
   border-left: 1px solid var(--dsh-cw-panel-border) !important;
